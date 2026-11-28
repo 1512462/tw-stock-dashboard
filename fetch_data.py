@@ -81,6 +81,15 @@ def parse_int(val):
     except:
         return 0
 
+def build_top10(stats_dict, stock_names):
+    result = {}
+    for key in ["foreign", "trust", "total"]:
+        sorted_items = sorted(stats_dict[key].items(), key=lambda x: x[1], reverse=True)
+        top_buy = [{"code": c, "name": stock_names[c], "lots": round(v)} for c, v in sorted_items[:10] if v > 0]
+        top_sell = [{"code": c, "name": stock_names[c], "lots": round(v)} for c, v in sorted_items[-10:][::-1] if v < 0]
+        result[key] = {"buy": top_buy, "sell": top_sell}
+    return result
+
 def get_twse_institutional():
     ind_map = get_stock_industry_map()
     tz_tw = datetime.timezone(datetime.timedelta(hours=8))
@@ -100,10 +109,10 @@ def get_twse_institutional():
                 valid_days.append((d.strftime("%Y-%m-%d"), res["data"]))
         except Exception:
             pass
-        time.sleep(1.5)  # 避免頻繁請求被證交所擋掉
+        time.sleep(1.5)
 
     if not valid_days:
-        return {"date": "暫無資料", "date_range_5d": "暫無資料", "sectors": {}, "top_stocks_5d": {}}
+        return {"date": "暫無資料", "date_range_5d": "暫無資料", "sectors": {}, "daily_top_stocks": [], "top_stocks_5d": {}}
 
     latest_date, latest_raw = valid_days[0]
     oldest_date = valid_days[-1][0]
@@ -132,10 +141,13 @@ def get_twse_institutional():
         top_sell = [{"sector": k, "lots": round(v)} for k, v in sorted_items[-6:][::-1] if v < 0]
         result_sectors[key] = {"buy": top_buy, "sell": top_sell}
 
-    # 2. 近五個交易日個股累計買賣超統計 (排除 00 開頭 ETF)
+    # 2. 逐日個股買賣超 + 近五日累計 (排除 00 開頭 ETF)
     stock_names = {}
-    stock_stats = {"foreign": {}, "trust": {}, "total": {}}
-    for _, raw_data in valid_days:
+    cum_stats = {"foreign": {}, "trust": {}, "total": {}}
+    daily_top_stocks = []
+
+    for d_str, raw_data in valid_days:
+        day_stats = {"foreign": {}, "trust": {}, "total": {}}
         for row in raw_data:
             code = row[0].strip()
             name = row[1].strip()
@@ -146,22 +158,25 @@ def get_twse_institutional():
             t_net = parse_int(row[10]) / 1000.0
             tot_net = parse_int(row[18]) / 1000.0
 
-            stock_stats["foreign"][code] = stock_stats["foreign"].get(code, 0) + f_net
-            stock_stats["trust"][code] = stock_stats["trust"].get(code, 0) + t_net
-            stock_stats["total"][code] = stock_stats["total"].get(code, 0) + tot_net
+            day_stats["foreign"][code] = f_net
+            day_stats["trust"][code] = t_net
+            day_stats["total"][code] = tot_net
 
-    result_stocks_5d = {}
-    for key in ["foreign", "trust", "total"]:
-        sorted_items = sorted(stock_stats[key].items(), key=lambda x: x[1], reverse=True)
-        top_buy = [{"code": c, "name": stock_names[c], "lots": round(v)} for c, v in sorted_items[:10] if v > 0]
-        top_sell = [{"code": c, "name": stock_names[c], "lots": round(v)} for c, v in sorted_items[-10:][::-1] if v < 0]
-        result_stocks_5d[key] = {"buy": top_buy, "sell": top_sell}
+            cum_stats["foreign"][code] = cum_stats["foreign"].get(code, 0) + f_net
+            cum_stats["trust"][code] = cum_stats["trust"].get(code, 0) + t_net
+            cum_stats["total"][code] = cum_stats["total"].get(code, 0) + tot_net
+
+        daily_top_stocks.append({
+            "date": d_str,
+            "data": build_top10(day_stats, stock_names)
+        })
 
     return {
         "date": latest_date,
         "date_range_5d": f"{oldest_date} ～ {latest_date}",
         "sectors": result_sectors,
-        "top_stocks_5d": result_stocks_5d
+        "daily_top_stocks": daily_top_stocks,
+        "top_stocks_5d": build_top10(cum_stats, stock_names)
     }
 
 def main():
