@@ -13,7 +13,7 @@
     <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4">
       <div>
         <h1 class="text-2xl md:text-3xl font-bold text-white">台股盤前戰情室</h1>
-        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：美股四大指數・新台幣三個月匯率・法人買賣超類股</p>
+        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：美股四大指數・新台幣三個月匯率・法人類股與五日個股排行</p>
       </div>
       <div id="updatedAt" class="text-xs text-slate-400 mt-2 md:mt-0 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
         載入中...
@@ -61,6 +61,31 @@
         </div>
       </div>
     </section>
+
+    <!-- 4. 近五個交易日法人買賣超前十名個股 -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-200">四、近五個交易日法人買賣超前十名個股</h2>
+          <p id="instDate5d" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="renderStocks5d('foreign')" id="btn5d-foreign" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white">外資</button>
+          <button onclick="renderStocks5d('trust')" id="btn5d-trust" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">投信</button>
+          <button onclick="renderStocks5d('total')" id="btn5d-total" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">三大法人合計</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-4">
+          <h3 class="text-sm font-semibold text-rose-400 mb-3">五日累計買超前十名（張）</h3>
+          <div id="stock5dBuy" class="space-y-2 text-sm"></div>
+        </div>
+        <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-4">
+          <h3 class="text-sm font-semibold text-emerald-400 mb-3">五日累計賣超前十名（張）</h3>
+          <div id="stock5dSell" class="space-y-2 text-sm"></div>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>
@@ -74,7 +99,7 @@
 
         document.getElementById('updatedAt').textContent = `最後更新：${data.updated_at} (台灣時間)`;
 
-        // 1. 美股卡片 (台股習慣：紅漲綠跌)
+        // 1. 美股卡片
         const usContainer = document.getElementById('usIndices');
         usContainer.innerHTML = data.us_indices.map(item => {
           const isUp = item.change >= 0;
@@ -128,17 +153,19 @@
           });
         }
 
-        // 3. 三大法人類股
+        // 3 & 4. 三大法人類股與五日個股
         globalInstData = data.institutional;
         document.getElementById('instDate').textContent = `資料日期：${globalInstData.date}（上市個股依證交所產業別彙整）`;
+        document.getElementById('instDate5d').textContent = `統計區間：${globalInstData.date_range_5d || '請重新執行爬蟲'}（上市個股，已排除 ETF）`;
         renderSectors('foreign');
+        renderStocks5d('foreign');
       } catch (err) {
         document.getElementById('updatedAt').textContent = '尚未執行首次爬蟲，請先至 Actions 手動執行一次';
       }
     }
 
     function renderSectors(type) {
-      if (!globalInstData || !globalInstData.sectors[type]) return;
+      if (!globalInstData || !globalInstData.sectors || !globalInstData.sectors[type]) return;
       document.querySelectorAll('.tab-btn').forEach(btn => {
         btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
       });
@@ -151,6 +178,23 @@
 
       document.getElementById('sectorSell').innerHTML = sell.length
         ? sell.map(x => `<div class="flex justify-between border-b border-slate-800/60 pb-1.5"><span>${x.sector}</span><span class="text-emerald-400 font-semibold">${x.lots.toLocaleString()} 張</span></div>`).join('')
+        : '<div class="text-slate-500">無賣超資料</div>';
+    }
+
+    function renderStocks5d(type) {
+      if (!globalInstData || !globalInstData.top_stocks_5d || !globalInstData.top_stocks_5d[type]) return;
+      document.querySelectorAll('.tab5d-btn').forEach(btn => {
+        btn.className = 'tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
+      });
+      document.getElementById('btn5d-' + type).className = 'tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white';
+
+      const { buy, sell } = globalInstData.top_stocks_5d[type];
+      document.getElementById('stock5dBuy').innerHTML = buy.length
+        ? buy.map((x, idx) => `<div class="flex justify-between border-b border-slate-800/60 pb-1.5"><span><span class="text-slate-500 mr-2">${idx + 1}.</span>${x.code} ${x.name}</span><span class="text-rose-400 font-semibold">+${x.lots.toLocaleString()} 張</span></div>`).join('')
+        : '<div class="text-slate-500">無買超資料</div>';
+
+      document.getElementById('stock5dSell').innerHTML = sell.length
+        ? sell.map((x, idx) => `<div class="flex justify-between border-b border-slate-800/60 pb-1.5"><span><span class="text-slate-500 mr-2">${idx + 1}.</span>${x.code} ${x.name}</span><span class="text-emerald-400 font-semibold">${x.lots.toLocaleString()} 張</span></div>`).join('')
         : '<div class="text-slate-500">無賣超資料</div>';
     }
 
