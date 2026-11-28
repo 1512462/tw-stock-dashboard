@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台股盤前戰情室</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
+  <div class="max-w-5xl mx-auto space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-2xl md:text-3xl font-bold text-white">台股盤前戰情室</h1>
+        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：美股四大指數・新台幣三個月匯率・法人買賣超類股</p>
+      </div>
+      <div id="updatedAt" class="text-xs text-slate-400 mt-2 md:mt-0 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
+        載入中...
+      </div>
+    </header>
+
+    <!-- 1. 美股四大指數 -->
+    <section>
+      <h2 class="text-lg font-semibold mb-3 text-slate-200">一、前一晚美股四大指數</h2>
+      <div id="usIndices" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+    </section>
+
+    <!-- 2. 新台幣三個月匯率 -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+      <div class="flex flex-wrap items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-slate-200">二、新台幣匯率走勢（USD/TWD・近三個月）</h2>
+        <div id="fxLatest" class="text-sm font-medium"></div>
+      </div>
+      <div class="h-64">
+        <canvas id="fxChart"></canvas>
+      </div>
+    </section>
+
+    <!-- 3. 昨日三大法人買賣超類股 -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-200">三、前一日法人買賣超熱門類股</h2>
+          <p id="instDate" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="renderSectors('foreign')" id="btn-foreign" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white">外資</button>
+          <button onclick="renderSectors('trust')" id="btn-trust" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">投信</button>
+          <button onclick="renderSectors('total')" id="btn-total" class="tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">三大法人合計</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-4">
+          <h3 class="text-sm font-semibold text-rose-400 mb-3">買超前六大類股（張）</h3>
+          <div id="sectorBuy" class="space-y-2 text-sm"></div>
+        </div>
+        <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-4">
+          <h3 class="text-sm font-semibold text-emerald-400 mb-3">賣超前六大類股（張）</h3>
+          <div id="sectorSell" class="space-y-2 text-sm"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let globalInstData = null;
+
+    async function loadData() {
+      try {
+        const res = await fetch('./data.json?t=' + Date.now());
+        if (!res.ok) throw new Error('尚未產生資料');
+        const data = await res.json();
+
+        document.getElementById('updatedAt').textContent = `最後更新：${data.updated_at} (台灣時間)`;
+
+        // 1. 美股卡片 (台股習慣：紅漲綠跌)
+        const usContainer = document.getElementById('usIndices');
+        usContainer.innerHTML = data.us_indices.map(item => {
+          const isUp = item.change >= 0;
+          const color = isUp ? 'text-rose-400' : 'text-emerald-400';
+          const sign = isUp ? '+' : '';
+          return `
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs text-slate-400 flex justify-between">
+                <span>${item.name}</span><span>${item.date}</span>
+              </div>
+              <div class="text-2xl font-bold mt-2">${item.close.toLocaleString()}</div>
+              <div class="text-sm font-medium mt-1 ${color}">
+                ${sign}${item.change} (${sign}${item.pct}%)
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // 2. 新台幣匯率
+        const fx = data.twd_fx;
+        if (fx.latest) {
+          const fxColor = fx.change >= 0 ? 'text-emerald-400' : 'text-rose-400';
+          const fxDesc = fx.change >= 0 ? '貶值' : '升值';
+          document.getElementById('fxLatest').innerHTML =
+            `最新：<span class="text-white font-bold">${fx.latest}</span> <span class="${fxColor}">(${fx.change >= 0 ? '+' : ''}${fx.change} ${fxDesc})</span>`;
+
+          new Chart(document.getElementById('fxChart'), {
+            type: 'line',
+            data: {
+              labels: fx.dates,
+              datasets: [{
+                label: 'USD/TWD',
+                data: fx.rates,
+                borderColor: '#38bdf8',
+                backgroundColor: 'rgba(56, 189, 248, 0.1)',
+                borderWidth: 2,
+                pointRadius: 0,
+                fill: true,
+                tension: 0.2
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { ticks: { color: '#94a3b8', maxTicksLimit: 8 }, grid: { color: '#1e293b' } },
+                y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+              }
+            }
+          });
+        }
+
+        // 3. 三大法人類股
+        globalInstData = data.institutional;
+        document.getElementById('instDate').textContent = `資料日期：${globalInstData.date}（上市個股依證交所產業別彙整）`;
+        renderSectors('foreign');
+      } catch (err) {
+        document.getElementById('updatedAt').textContent = '尚未執行首次爬蟲，請先至 Actions 手動執行一次';
+      }
+    }
+
+    function renderSectors(type) {
+      if (!globalInstData || !globalInstData.sectors[type]) return;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
+      });
+      document.getElementById('btn-' + type).className = 'tab-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white';
+
+      const { buy, sell } = globalInstData.sectors[type];
+      document.getElementById('sectorBuy').innerHTML = buy.length
+        ? buy.map(x => `<div class="flex justify-between border-b border-slate-800/60 pb-1.5"><span>${x.sector}</span><span class="text-rose-400 font-semibold">+${x.lots.toLocaleString()} 張</span></div>`).join('')
+        : '<div class="text-slate-500">無買超資料</div>';
+
+      document.getElementById('sectorSell').innerHTML = sell.length
+        ? sell.map(x => `<div class="flex justify-between border-b border-slate-800/60 pb-1.5"><span>${x.sector}</span><span class="text-emerald-400 font-semibold">${x.lots.toLocaleString()} 張</span></div>`).join('')
+        : '<div class="text-slate-500">無賣超資料</div>';
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
