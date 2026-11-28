@@ -1,0 +1,35 @@
+name: Daily Stock Data Update
+
+on:
+  schedule:
+    # 每天台灣時間早上 08:00 (UTC 00:00) 週一至週五自動執行
+    - cron: '0 0 * * 1-5'
+  workflow_dispatch: # 允許手動一鍵執行
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install yfinance requests
+
+      - name: Run data fetcher
+        run: python fetch_data.py
+
+      - name: Commit and push updated data
+        run: |
+          git config --global user.name "GitHub Action"
+          git config --global user.email "action@github.com"
+          git add data.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto update stock data" && git push)
