@@ -1,4 +1,5 @@
 import json
+import time
 import datetime
 import requests
 import yfinance as yf
@@ -85,49 +86,83 @@ def get_twse_institutional():
     tz_tw = datetime.timezone(datetime.timedelta(hours=8))
     today = datetime.datetime.now(tz_tw)
 
-    raw_data = None
-    data_date = ""
-    for i in range(10):
+    # 往前抓取最近 5 個有效交易日的三大法人資料
+    valid_days = []
+    for i in range(20):
+        if len(valid_days) >= 5:
+            break
         d = today - datetime.timedelta(days=i)
         date_str = d.strftime("%Y%m%d")
         url = f"https://www.twse.com.tw/rwd/zh/fund/T86?date={date_str}&selectType=ALLBUT0999&response=json"
         try:
             res = requests.get(url, timeout=15).json()
             if res.get("stat") == "OK" and res.get("data"):
-                raw_data = res["data"]
-                data_date = d.strftime("%Y-%m-%d")
-                break
+                valid_days.append((d.strftime("%Y-%m-%d"), res["data"]))
         except Exception:
-            continue
+            pass
+        time.sleep(1.5)  # 避免頻繁請求被證交所擋掉
 
-    if not raw_data:
-        return {"date": "暫無資料", "sectors": {}}
+    if not valid_days:
+        return {"date": "暫無資料", "date_range_5d": "暫無資料", "sectors": {}, "top_stocks_5d": {}}
 
-    # 分別統計外資、投信、三大法人合計的「各類股淨買賣張數」
-    stats = {"foreign": {}, "trust": {}, "total": {}}
-    for row in raw_data:
+    latest_date, latest_raw = valid_days[0]
+    oldest_date = valid_days[-1][0]
+
+    # 1. 前一日各類股買賣超統計
+    sector_stats = {"foreign": {}, "trust": {}, "total": {}}
+    for row in latest_raw:
         code = row[0].strip()
-        if len(code) != 4:  # 僅統計一般上市個股以對應產業別
+        if len(code) != 4:
             continue
         sector = ind_map.get(code)
         if not sector:
             continue
-        foreign_net = parse_int(row[4]) / 1000.0
-        trust_net = parse_int(row[10]) / 1000.0
-        total_net = parse_int(row[18]) / 1000.0
+        f_net = parse_int(row[4]) / 1000.0
+        t_net = parse_int(row[10]) / 1000.0
+        tot_net = parse_int(row[18]) / 1000.0
 
-        stats["foreign"][sector] = stats["foreign"].get(sector, 0) + foreign_net
-        stats["trust"][sector] = stats["trust"].get(sector, 0) + trust_net
-        stats["total"][sector] = stats["total"].get(sector, 0) + total_net
+        sector_stats["foreign"][sector] = sector_stats["foreign"].get(sector, 0) + f_net
+        sector_stats["trust"][sector] = sector_stats["trust"].get(sector, 0) + t_net
+        sector_stats["total"][sector] = sector_stats["total"].get(sector, 0) + tot_net
 
     result_sectors = {}
     for key in ["foreign", "trust", "total"]:
-        sorted_items = sorted(stats[key].items(), key=lambda x: x[1], reverse=True)
+        sorted_items = sorted(sector_stats[key].items(), key=lambda x: x[1], reverse=True)
         top_buy = [{"sector": k, "lots": round(v)} for k, v in sorted_items[:6] if v > 0]
         top_sell = [{"sector": k, "lots": round(v)} for k, v in sorted_items[-6:][::-1] if v < 0]
         result_sectors[key] = {"buy": top_buy, "sell": top_sell}
 
-    return {"date": data_date, "sectors": result_sectors}
+    # 2. 近五個交易日個股累計買賣超統計 (排除 00 開頭 ETF)
+    stock_names = {}
+    stock_stats = {"foreign": {}, "trust": {}, "total": {}}
+    for _, raw_data in valid_days:
+        for row in raw_data:
+            code = row[0].strip()
+            name = row[1].strip()
+            if len(code) != 4 or code.startswith("00"):
+                continue
+            stock_names[code] = name
+            f_net = parse_int(row[4]) / 1000.0
+            t_net = parse_int(row[10]) / 1000.0
+            tot_net = parse_int(row[18]) / 1000.0
+
+            stock_stats["foreign"][code] = stock_stats["foreign"].get(code, 0) + f_net
+            stock_stats["trust"][code] = stock_stats["trust"].get(code, 0) + t_net
+            stock_stats["total"][code] = stock_stats["total"].get(code, 0) + tot_net
+
+    result_stocks_5d = {}
+    for key in ["foreign", "trust", "total"]:
+        sorted_items = sorted(stock_stats[key].items(), key=lambda x: x[1], reverse=True)
+        top_buy = [{"code": c, "name": stock_names[c], "lots": round(v)} for c, v in sorted_items[:10] if v > 0]
+        top_sell = [{"code": c, "name": stock_names[c], "lots": round(v)} for c, v in sorted_items[-10:][::-1] if v < 0]
+        result_stocks_5d[key] = {"buy": top_buy, "sell": top_sell}
+
+    return {
+        "date": latest_date,
+        "date_range_5d": f"{oldest_date} ～ {latest_date}",
+        "sectors": result_sectors,
+        "top_stocks_5d": result_stocks_5d
+    }
 
 def main():
     tz_tw = datetime.timezone(datetime.timedelta(hours=8))
