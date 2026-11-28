@@ -13,7 +13,7 @@
     <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4">
       <div>
         <h1 class="text-2xl md:text-3xl font-bold text-white">台股盤前戰情室</h1>
-        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：美股四大指數・新台幣三個月匯率・法人類股與五日個股排行</p>
+        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：美股四大指數・新台幣三個月匯率・法人類股與近五日逐日個股排行</p>
       </div>
       <div id="updatedAt" class="text-xs text-slate-400 mt-2 md:mt-0 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
         載入中...
@@ -62,26 +62,30 @@
       </div>
     </section>
 
-    <!-- 4. 近五個交易日法人買賣超前十名個股 -->
+    <!-- 4. 近五個交易日法人買賣超前十名個股 (逐日 + 累計切換) -->
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
         <div>
           <h2 class="text-lg font-semibold text-slate-200">四、近五個交易日法人買賣超前十名個股</h2>
           <p id="instDate5d" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
         <div class="flex gap-2">
-          <button onclick="renderStocks5d('foreign')" id="btn5d-foreign" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white">外資</button>
-          <button onclick="renderStocks5d('trust')" id="btn5d-trust" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">投信</button>
-          <button onclick="renderStocks5d('total')" id="btn5d-total" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">三大法人合計</button>
+          <button onclick="setInstType('foreign')" id="btn5d-foreign" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white">外資</button>
+          <button onclick="setInstType('trust')" id="btn5d-trust" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">投信</button>
+          <button onclick="setInstType('total')" id="btn5d-total" class="tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300">三大法人合計</button>
         </div>
       </div>
+
+      <!-- 日期切換按鈕列 -->
+      <div id="dateTabs" class="flex flex-wrap gap-2 mb-4 pb-3 border-b border-slate-800"></div>
+
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-4">
-          <h3 class="text-sm font-semibold text-rose-400 mb-3">五日累計買超前十名（張）</h3>
+          <h3 id="stockBuyTitle" class="text-sm font-semibold text-rose-400 mb-3">買超前十名（張）</h3>
           <div id="stock5dBuy" class="space-y-2 text-sm"></div>
         </div>
         <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-4">
-          <h3 class="text-sm font-semibold text-emerald-400 mb-3">五日累計賣超前十名（張）</h3>
+          <h3 id="stockSellTitle" class="text-sm font-semibold text-emerald-400 mb-3">賣超前十名（張）</h3>
           <div id="stock5dSell" class="space-y-2 text-sm"></div>
         </div>
       </div>
@@ -90,6 +94,8 @@
 
   <script>
     let globalInstData = null;
+    let currentInstType = 'foreign';
+    let currentDateMode = '0'; // '0'~'4' 代表單日索引，'5d' 代表五日累計
 
     async function loadData() {
       try {
@@ -153,12 +159,13 @@
           });
         }
 
-        // 3 & 4. 三大法人類股與五日個股
+        // 3 & 4. 三大法人類股與逐日個股
         globalInstData = data.institutional;
         document.getElementById('instDate').textContent = `資料日期：${globalInstData.date}（上市個股依證交所產業別彙整）`;
-        document.getElementById('instDate5d').textContent = `統計區間：${globalInstData.date_range_5d || '請重新執行爬蟲'}（上市個股，已排除 ETF）`;
+        document.getElementById('instDate5d').textContent = `可切換查看近五個交易日逐日排行或五日累計（上市個股，已排除 ETF）`;
         renderSectors('foreign');
-        renderStocks5d('foreign');
+        buildDateTabs();
+        renderStocks();
       } catch (err) {
         document.getElementById('updatedAt').textContent = '尚未執行首次爬蟲，請先至 Actions 手動執行一次';
       }
@@ -181,14 +188,73 @@
         : '<div class="text-slate-500">無賣超資料</div>';
     }
 
-    function renderStocks5d(type) {
-      if (!globalInstData || !globalInstData.top_stocks_5d || !globalInstData.top_stocks_5d[type]) return;
+    function buildDateTabs() {
+      const container = document.getElementById('dateTabs');
+      const dailyList = globalInstData.daily_top_stocks || [];
+      if (!dailyList.length) {
+        container.innerHTML = '<span class="text-xs text-slate-500">請至 Actions 重新執行爬蟲以載入逐日資料</span>';
+        currentDateMode = '5d';
+        return;
+      }
+      let html = dailyList.map((d, idx) =>
+        `<button onclick="setDateMode('${idx}')" id="date-btn-${idx}" class="date-tab-btn px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">${d.date}</button>`
+      ).join('');
+      html += `<button onclick="setDateMode('5d')" id="date-btn-5d" class="date-tab-btn px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">五日累計</button>`;
+      container.innerHTML = html;
+      currentDateMode = '0'; // 預設顯示最新一日
+    }
+
+    function setInstType(type) {
+      currentInstType = type;
+      renderStocks();
+    }
+
+    function setDateMode(mode) {
+      currentDateMode = mode;
+      renderStocks();
+    }
+
+    function renderStocks() {
+      if (!globalInstData) return;
+
+      // 更新法人按鈕樣式
       document.querySelectorAll('.tab5d-btn').forEach(btn => {
         btn.className = 'tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
       });
-      document.getElementById('btn5d-' + type).className = 'tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white';
+      const activeInstBtn = document.getElementById('btn5d-' + currentInstType);
+      if (activeInstBtn) activeInstBtn.className = 'tab5d-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white';
 
-      const { buy, sell } = globalInstData.top_stocks_5d[type];
+      // 更新日期按鈕樣式
+      document.querySelectorAll('.date-tab-btn').forEach(btn => {
+        btn.className = 'date-tab-btn px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      const activeDateBtn = document.getElementById('date-btn-' + currentDateMode);
+      if (activeDateBtn) activeDateBtn.className = 'date-tab-btn px-3 py-1 rounded-md text-xs font-medium bg-sky-600 text-white';
+
+      // 取得對應資料
+      let targetData = null;
+      let label = '';
+      if (currentDateMode === '5d') {
+        targetData = globalInstData.top_stocks_5d ? globalInstData.top_stocks_5d[currentInstType] : null;
+        label = '五日累計';
+      } else {
+        const dayObj = (globalInstData.daily_top_stocks || [])[parseInt(currentDateMode, 10)];
+        if (dayObj) {
+          targetData = dayObj.data[currentInstType];
+          label = dayObj.date;
+        }
+      }
+
+      document.getElementById('stockBuyTitle').textContent = `${label} 買超前十名（張）`;
+      document.getElementById('stockSellTitle').textContent = `${label} 賣超前十名（張）`;
+
+      if (!targetData) {
+        document.getElementById('stock5dBuy').innerHTML = '<div class="text-slate-500">尚無資料</div>';
+        document.getElementById('stock5dSell').innerHTML = '<div class="text-slate-500">尚無資料</div>';
+        return;
+      }
+
+      const { buy, sell } = targetData;
       document.getElementById('stock5dBuy').innerHTML = buy.length
         ? buy.map((x, idx) => `<div class="flex justify-between border-b border-slate-800/60 pb-1.5"><span><span class="text-slate-500 mr-2">${idx + 1}.</span>${x.code} ${x.name}</span><span class="text-rose-400 font-semibold">+${x.lots.toLocaleString()} 張</span></div>`).join('')
         : '<div class="text-slate-500">無買超資料</div>';
