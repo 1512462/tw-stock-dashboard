@@ -13,14 +13,14 @@
     <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4">
       <div>
         <h1 class="text-2xl md:text-3xl font-bold text-white">台股盤前戰情室</h1>
-        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：個股十日籌碼查詢・美股四大指數・匯率與 VIX・法人類股與排行</p>
+        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：個股十日籌碼・外資 5/20 日趨勢・美股四大指數・匯率與 VIX</p>
       </div>
       <div id="updatedAt" class="text-xs text-slate-400 mt-2 md:mt-0 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
         載入中...
       </div>
     </header>
 
-    <!-- 1. 個股近 10 日法人與資券查詢 (移至最上方) -->
+    <!-- 1. 個股近 10 日法人與資券查詢 -->
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
         <div>
@@ -39,17 +39,55 @@
       </div>
     </section>
 
-    <!-- 2. 美股四大指數 -->
+    <!-- 2. 外資對台股（上市／上櫃）近 5 日與近 20 日買賣超 -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-200">二、外資買賣超趨勢（上市／上櫃・近 5 日短線 vs 近 20 日波段）</h2>
+          <p id="foreignSummaryDate" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <div class="flex bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <button onclick="setForeignMarket('twse')" id="fm-twse" class="fm-btn px-2.5 py-1 rounded text-xs font-medium bg-blue-600 text-white">上市</button>
+            <button onclick="setForeignMarket('tpex')" id="fm-tpex" class="fm-btn px-2.5 py-1 rounded text-xs font-medium text-slate-400">上櫃</button>
+            <button onclick="setForeignMarket('total')" id="fm-total" class="fm-btn px-2.5 py-1 rounded text-xs font-medium text-slate-400">合計</button>
+          </div>
+          <div class="flex bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <button onclick="setForeignRange(5)" id="fr-5" class="fr-btn px-2.5 py-1 rounded text-xs font-medium text-slate-400">近 5 日</button>
+            <button onclick="setForeignRange(20)" id="fr-20" class="fr-btn px-2.5 py-1 rounded text-xs font-medium bg-sky-600 text-white">近 20 日</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 三張統計卡片 -->
+      <div id="foreignSummaryCards" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 text-sm text-slate-400">
+          請至 Actions 執行一次爬蟲以載入最新外資 5 日／20 日數據
+        </div>
+      </div>
+
+      <!-- 柱狀圖 -->
+      <div class="h-56 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+        <canvas id="foreignBarChart"></canvas>
+      </div>
+    </section>
+
+    <!-- 3. 美股四大指數 (點擊跳轉第二頁曲線圖) -->
     <section>
-      <h2 class="text-lg font-semibold mb-3 text-slate-200">二、前一晚美股四大指數</h2>
+      <div class="flex items-center justify-between mb-3">
+        <a href="us_charts.html" class="group flex items-center gap-2 hover:text-sky-400 transition">
+          <h2 class="text-lg font-semibold text-slate-200 group-hover:text-sky-400">三、前一晚美股四大指數</h2>
+          <span class="text-xs px-2.5 py-0.5 rounded-full bg-sky-900/60 text-sky-300 border border-sky-700/60">點擊查看 5～180 日均線圖 ↗</span>
+        </a>
+      </div>
       <div id="usIndices" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
     </section>
 
-    <!-- 3. 新台幣匯率 & VIX 恐慌指數 (左右平行) -->
+    <!-- 4. 新台幣匯率 & VIX 恐慌指數 (左右平行) -->
     <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
         <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
-          <h2 class="text-base md:text-lg font-semibold text-slate-200">三、新台幣匯率（USD/TWD・近三月）</h2>
+          <h2 class="text-base md:text-lg font-semibold text-slate-200">四、新台幣匯率（USD/TWD・近三月）</h2>
           <div id="fxLatest" class="text-sm font-medium"></div>
         </div>
         <div class="h-60">
@@ -68,11 +106,11 @@
       </div>
     </section>
 
-    <!-- 4. 昨日三大法人買賣超類股 -->
+    <!-- 5. 昨日三大法人買賣超類股 -->
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
         <div>
-          <h2 class="text-lg font-semibold text-slate-200">四、前一日法人買賣超熱門類股</h2>
+          <h2 class="text-lg font-semibold text-slate-200">五、前一日法人買賣超熱門類股</h2>
           <p id="instDate" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
         <div class="flex gap-2">
@@ -93,11 +131,11 @@
       </div>
     </section>
 
-    <!-- 5. 近五個交易日法人買賣超前十名個股 -->
+    <!-- 6. 近五個交易日法人買賣超前十名個股 -->
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
         <div>
-          <h2 class="text-lg font-semibold text-slate-200">五、近五個交易日法人買賣超前十名個股</h2>
+          <h2 class="text-lg font-semibold text-slate-200">六、近五個交易日法人買賣超前十名個股</h2>
           <p id="instDate5d" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
         <div class="flex gap-2">
@@ -122,6 +160,10 @@
 
   <script>
     let globalInstData = null;
+    let globalForeignData = null;
+    let foreignMarket = 'twse';
+    let foreignRange = 20;
+    let foreignChartInstance = null;
     let currentInstType = 'foreign';
     let currentDateMode = '0';
     let stocksDbCache = null;
@@ -132,6 +174,12 @@
       return `<span class="text-slate-500">0</span>`;
     }
 
+    function fmtBillionSpan(val) {
+      const sign = val > 0 ? '+' : '';
+      const color = val > 0 ? 'text-rose-400' : (val < 0 ? 'text-emerald-400' : 'text-slate-300');
+      return `<span class="${color} font-bold">${sign}${val.toFixed(2)} 億</span>`;
+    }
+
     async function loadData() {
       try {
         const res = await fetch('./data.json?t=' + Date.now());
@@ -140,23 +188,29 @@
 
         document.getElementById('updatedAt').textContent = `最後更新：${data.updated_at} (台灣時間)`;
 
-        // 美股卡片
+        // 2. 外資上市／上櫃 5 日與 20 日趨勢
+        if (data.foreign_summary && data.foreign_summary.daily_20) {
+          globalForeignData = data.foreign_summary;
+          renderForeignSummary();
+        }
+
+        // 3. 美股卡片 (可點擊跳轉第二頁)
         document.getElementById('usIndices').innerHTML = data.us_indices.map(item => {
           const isUp = item.change >= 0;
           const color = isUp ? 'text-rose-400' : 'text-emerald-400';
           const sign = isUp ? '+' : '';
           return `
-            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+            <a href="us_charts.html" class="block bg-slate-900 border border-slate-800 hover:border-sky-500/70 rounded-xl p-4 transition cursor-pointer">
               <div class="text-xs text-slate-400 flex justify-between">
                 <span>${item.name}</span><span>${item.date}</span>
               </div>
-              <div class="text-2xl font-bold mt-2">${item.close.toLocaleString()}</div>
+              <div class="text-2xl font-bold mt-2 text-white">${item.close.toLocaleString()}</div>
               <div class="text-sm font-medium mt-1 ${color}">${sign}${item.change} (${sign}${item.pct}%)</div>
-            </div>
+            </a>
           `;
         }).join('');
 
-        // 新台幣匯率
+        // 4A. 新台幣匯率
         const fx = data.twd_fx;
         const fxVals = fx.values || fx.rates || [];
         if (fx.latest !== null && fxVals.length) {
@@ -167,7 +221,7 @@
           drawLineChart('fxChart', fx.dates, fxVals, '#38bdf8', 'rgba(56, 189, 248, 0.12)');
         }
 
-        // VIX 恐慌指數
+        // 4B. VIX 恐慌指數
         const vix = data.vix;
         if (vix && vix.latest !== null && vix.values && vix.values.length) {
           const vixColor = vix.change >= 0 ? 'text-amber-400' : 'text-sky-400';
@@ -175,11 +229,9 @@
           document.getElementById('vixLatest').innerHTML =
             `<span class="text-white font-bold">${vix.latest}</span> <span class="${vixColor}">(${sign}${vix.change} / ${sign}${vix.pct}%)</span>`;
           drawLineChart('vixChart', vix.dates, vix.values, '#f59e0b', 'rgba(245, 158, 11, 0.12)');
-        } else {
-          document.getElementById('vixLatest').textContent = '請重新執行爬蟲';
         }
 
-        // 法人資料
+        // 5 & 6. 法人資料
         globalInstData = data.institutional;
         document.getElementById('instDate').textContent = `資料日期：${globalInstData.date}（上市個股依證交所產業別彙整）`;
         document.getElementById('instDate5d').textContent = `可切換查看近五個交易日逐日排行或五日累計（上市個股，已排除 ETF）`;
@@ -189,6 +241,82 @@
       } catch (err) {
         document.getElementById('updatedAt').textContent = '尚未執行爬蟲，請至 Actions 手動執行一次';
       }
+    }
+
+    function setForeignMarket(m) { foreignMarket = m; renderForeignSummary(); }
+    function setForeignRange(r) { foreignRange = r; renderForeignSummary(); }
+
+    function renderForeignSummary() {
+      if (!globalForeignData) return;
+      const fs = globalForeignData;
+      document.getElementById('foreignSummaryDate').textContent = `最新交易日：${fs.date}（單位：新台幣億元）`;
+
+      // 更新按鈕樣式
+      ['twse', 'tpex', 'total'].forEach(m => {
+        document.getElementById('fm-' + m).className = m === foreignMarket
+          ? 'fm-btn px-2.5 py-1 rounded text-xs font-medium bg-blue-600 text-white'
+          : 'fm-btn px-2.5 py-1 rounded text-xs font-medium text-slate-400 hover:text-white';
+      });
+      [5, 20].forEach(r => {
+        document.getElementById('fr-' + r).className = r === foreignRange
+          ? 'fr-btn px-2.5 py-1 rounded text-xs font-medium bg-sky-600 text-white'
+          : 'fr-btn px-2.5 py-1 rounded text-xs font-medium text-slate-400 hover:text-white';
+      });
+
+      // 三張卡片：上市、上櫃、合計
+      const makeCard = (title, obj) => `
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-2">
+          <div class="text-xs text-slate-400 font-medium">${title}</div>
+          <div class="flex justify-between items-baseline border-b border-slate-800/70 pb-1.5">
+            <span class="text-xs text-slate-400">昨日單日</span>
+            <span class="text-base">${fmtBillionSpan(obj.d1)}</span>
+          </div>
+          <div class="flex justify-between items-baseline border-b border-slate-800/70 pb-1.5">
+            <span class="text-xs text-slate-400">近 5 日累計（短線）</span>
+            <span class="text-base">${fmtBillionSpan(obj.d5)}</span>
+          </div>
+          <div class="flex justify-between items-baseline">
+            <span class="text-xs text-slate-400">近 20 日累計（波段）</span>
+            <span class="text-base">${fmtBillionSpan(obj.d20)}</span>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('foreignSummaryCards').innerHTML =
+        makeCard('上市（集中市場）外資', fs.twse) +
+        makeCard('上櫃（櫃買市場）外資', fs.tpex) +
+        makeCard('上市＋上櫃 外資合計', fs.total);
+
+      // 繪製柱狀圖
+      const slice = fs.daily_20.slice(-foreignRange);
+      const keyMap = { twse: 'twse_net', tpex: 'tpex_net', total: 'total_net' };
+      const key = keyMap[foreignMarket];
+      const labels = slice.map(d => d.date.slice(5));
+      const vals = slice.map(d => d[key]);
+      const colors = vals.map(v => v >= 0 ? 'rgba(251, 113, 133, 0.85)' : 'rgba(52, 211, 153, 0.85)');
+
+      if (foreignChartInstance) foreignChartInstance.destroy();
+      foreignChartInstance = new Chart(document.getElementById('foreignBarChart'), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: '外資買賣超 (億元)',
+            data: vals,
+            backgroundColor: colors,
+            borderRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
     }
 
     function drawLineChart(canvasId, labels, values, borderColor, bgColor) {
