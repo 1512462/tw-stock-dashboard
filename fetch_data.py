@@ -24,31 +24,61 @@ def parse_int(val):
     except:
         return 0
 
-def get_us_indices():
+def get_us_indices_and_charts():
+    """同時抓取美股四大指數最新報價，以及近半年含 5/10/20/60/120/180 日均線資料"""
     symbols = [
         ("^DJI", "道瓊工業指數"),
         ("^IXIC", "那斯達克綜合"),
         ("^SOX", "費城半導體"),
         ("^NDX", "那斯達克100")
     ]
-    results = []
+    summary_results = []
+    charts_results = []
+
     for sym, name in symbols:
         try:
-            hist = yf.Ticker(sym).history(period="5d")
+            # 抓 2 年資料以確保 180 日均線計算完整
+            hist = yf.Ticker(sym).history(period="2y")
             if len(hist) >= 2:
-                latest = hist.iloc[-1]
-                prev = hist.iloc[-2]
-                close = round(float(latest["Close"]), 2)
-                change = round(close - float(prev["Close"]), 2)
-                pct = round((change / float(prev["Close"])) * 100, 2)
+                closes = hist["Close"]
+                latest = float(closes.iloc[-1])
+                prev = float(closes.iloc[-2])
+                change = round(latest - prev, 2)
+                pct = round((change / prev) * 100, 2)
                 date_str = hist.index[-1].strftime("%Y-%m-%d")
-                results.append({
-                    "symbol": sym, "name": name, "close": close,
+
+                summary_results.append({
+                    "symbol": sym, "name": name, "close": round(latest, 2),
                     "change": change, "pct": pct, "date": date_str
+                })
+
+                # 計算各期均線並保留近 120 個交易日 (約半年) 供第二頁繪圖
+                tail_n = 120
+                dates = [d.strftime("%Y-%m-%d") for d in hist.index[-tail_n:]]
+                def get_ma(win):
+                    s = closes.rolling(window=win).mean().iloc[-tail_n:]
+                    return [round(float(v), 2) if v == v else None for v in s]
+
+                charts_results.append({
+                    "symbol": sym,
+                    "name": name,
+                    "latest": round(latest, 2),
+                    "change": change,
+                    "pct": pct,
+                    "date": date_str,
+                    "dates": dates,
+                    "close": [round(float(v), 2) for v in closes.iloc[-tail_n:]],
+                    "ma5": get_ma(5),
+                    "ma10": get_ma(10),
+                    "ma20": get_ma(20),
+                    "ma60": get_ma(60),
+                    "ma120": get_ma(120),
+                    "ma180": get_ma(180)
                 })
         except Exception as e:
             print(f"Error fetching {sym}: {e}")
-    return results
+
+    return summary_results, charts_results
 
 def get_3mo_series(symbol, decimals=2):
     try:
@@ -87,8 +117,122 @@ def build_top10(stats_dict, stock_names):
         result[key] = {"buy": top_buy, "sell": top_sell}
     return result
 
+def fetch_foreign_day(d_obj):
+    """抓取單一交易日上市 & 上櫃外資買賣超金額（單位：億元），若非交易日回傳 None"""
+    ymd = d_obj.strftime("%Y%m%d")
+    d_slash = d_obj.strftime("%Y/%m/%d")
+    d_str = d_obj.strftime("%Y-%m-%d")
+
+    twse_buy = twse_sell = twse_net = 0.0
+    tpex_buy = tpex_sell = tpex_net = 0.0
+
+    # 1. 上市 (TWSE BFI82U)
+    try:
+        url = f"https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day&dayDate={ymd}&response=json"
+        res = requests.get(url, headers=HEADERS, timeout=15).json()
+        if res.get("stat") != "OK" or not res.get("data"):
+            return None
+        for row in res["data"]:
+            label = str(row[0]).strip()
+            if "外資" in label:
+                twse_buy += parse_int(row[1]) / 1e8
+                twse_sell += parse_int(row[2]) / 1e8
+                twse_net += parse_int(row[3]) / 1e8
+    except Exception:
+        return None
+
+    # 2. 上櫃 (TPEx insti summary)
+    try:
+        url = f"https://www.tpex.org.tw/www/zh-tw/insti/summary?type=Daily&date={d_slash}&response=json"
+        res = requests.get(url, headers=HEADERS, timeout=15).json()
+        rows = []
+        fields = []
+        if res.get("tables") and res["tables"][0].get("data"):
+            rows = res["tables"][0]["data"]
+            fields = res["tables"][0].get("fields", [])
+        elif res.get("aaData"):
+            rows = res["aaData"]
+
+        divisor = 1e5 if any("千" in str(f) for f in fields) else 1e8
+        matched_total = False
+        for row in rows:
+            label = str(row[0]).strip()
+            if "外資及陸資合計" in label or label == "外資及陸資":
+                tpex_buy = parse_int(row[1]) / divisor
+                tpex_sell = parse_int(row[2]) / divisor
+                tpex_net = parse_int(row[3]) / divisor
+                matched_total = True
+                break
+        if not matched_total:
+            for row in rows:
+                label = str(row[0]).strip()
+                if "外資" in label:
+                    tpex_buy += parse_int(row[1]) / divisor
+                    tpex_sell += parse_int(row[2]) / divisor
+                    tpex_net += parse_int(row[3]) / divisor
+    except Exception as e:
+        print(f"TPEx summary error {d_slash}: {e}")
+
+    return {
+        "date": d_str,
+        "twse_buy": round(twse_buy, 2),
+        "twse_sell": round(twse_sell, 2),
+        "twse_net": round(twse_net, 2),
+        "tpex_buy": round(tpex_buy, 2),
+        "tpex_sell": round(tpex_sell, 2),
+        "tpex_net": round(tpex_net, 2),
+        "total_net": round(twse_net + tpex_net, 2)
+    }
+
+def get_foreign_20d_summary():
+    """往前抓滿最近 20 個有效交易日的外資上市／上櫃買賣超"""
+    tz_tw = datetime.timezone(datetime.timedelta(hours=8))
+    today = datetime.datetime.now(tz_tw)
+    daily_list = []
+
+    for i in range(45):
+        if len(daily_list) >= 20:
+            break
+        d = today - datetime.timedelta(days=i)
+        res = fetch_foreign_day(d)
+        if res:
+            daily_list.append(res)
+        time.sleep(0.5)
+
+    if not daily_list:
+        return None
+
+    # daily_list[0] 是最新一日，反轉成由舊到新供圖表使用
+    latest = daily_list[0]
+    days_5 = daily_list[:5]
+    days_20 = daily_list[:20]
+
+    def sum_field(arr, key):
+        return round(sum(x[key] for x in arr), 2)
+
+    return {
+        "date": latest["date"],
+        "twse": {
+            "buy": latest["twse_buy"], "sell": latest["twse_sell"],
+            "d1": latest["twse_net"],
+            "d5": sum_field(days_5, "twse_net"),
+            "d20": sum_field(days_20, "twse_net")
+        },
+        "tpex": {
+            "buy": latest["tpex_buy"], "sell": latest["tpex_sell"],
+            "d1": latest["tpex_net"],
+            "d5": sum_field(days_5, "tpex_net"),
+            "d20": sum_field(days_20, "tpex_net")
+        },
+        "total": {
+            "d1": latest["total_net"],
+            "d5": sum_field(days_5, "total_net"),
+            "d20": sum_field(days_20, "total_net")
+        },
+        "daily_20": list(reversed(days_20))
+    }
+
 def fetch_twse_margin(date_yyyymmdd):
-    """抓取上市融資融券增減(張)"""
     margin_map = {}
     url = f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={date_yyyymmdd}&selectType=ALL&response=json"
     try:
@@ -108,7 +252,6 @@ def fetch_twse_margin(date_yyyymmdd):
     return margin_map
 
 def fetch_tpex_inst(d_obj):
-    """抓取上櫃三大法人買賣超(張)"""
     res_map = {}
     date_slash = d_obj.strftime("%Y/%m/%d")
     url = f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date={date_slash}&response=json"
@@ -133,7 +276,6 @@ def fetch_tpex_inst(d_obj):
     return res_map
 
 def fetch_tpex_margin(d_obj):
-    """抓取上櫃融資融券增減(張)"""
     margin_map = {}
     date_slash = d_obj.strftime("%Y/%m/%d")
     url = f"https://www.tpex.org.tw/www/zh-tw/margin/balance?date={date_slash}&response=json"
@@ -148,7 +290,6 @@ def fetch_tpex_margin(d_obj):
             if len(row) < 15:
                 continue
             code = str(row[0]).strip()
-            # 欄位: 2前資餘額, 6資餘額, 10前券餘額, 14券餘額
             m_diff = parse_int(row[6]) - parse_int(row[2])
             s_diff = parse_int(row[14]) - parse_int(row[10])
             margin_map[code] = (m_diff, s_diff)
@@ -161,9 +302,8 @@ def get_market_data():
     tz_tw = datetime.timezone(datetime.timedelta(hours=8))
     today = datetime.datetime.now(tz_tw)
 
-    # 往前抓取最近 10 個有效交易日 (上市法人 + 上市資券 + 上櫃法人 + 上櫃資券)
-    valid_days = []  # list of (d_obj, date_str, twse_inst_raw)
-    stocks_db = {}   # code -> {"n": name, "m": "上市"/"上櫃", "d": [[date, f, t, tot, marg, short], ...]}
+    valid_days = []
+    stocks_db = {}
 
     for i in range(25):
         if len(valid_days) >= 10:
@@ -179,15 +319,13 @@ def get_market_data():
                 raw_twse = res["data"]
                 valid_days.append((d, d_str, raw_twse))
 
-                # 抓同日上市資券 + 上櫃法人與資券
-                time.sleep(1.0)
+                time.sleep(0.8)
                 twse_m = fetch_twse_margin(ymd)
-                time.sleep(0.8)
+                time.sleep(0.6)
                 tpex_i = fetch_tpex_inst(d)
-                time.sleep(0.8)
+                time.sleep(0.6)
                 tpex_m = fetch_tpex_margin(d)
 
-                # 寫入上市個股 10 日資料
                 for row in raw_twse:
                     code = row[0].strip()
                     name = row[1].strip()
@@ -199,7 +337,6 @@ def get_market_data():
                         stocks_db[code] = {"n": name, "m": "上市", "d": []}
                     stocks_db[code]["d"].append([d_str, f_net, t_net, tot_net, m_diff, s_diff])
 
-                # 寫入上櫃個股 10 日資料
                 all_tpex_codes = set(tpex_i.keys()) | set(tpex_m.keys())
                 for code in all_tpex_codes:
                     name, f_net, t_net, tot_net = tpex_i.get(code, (code, 0, 0, 0))
@@ -211,18 +348,17 @@ def get_market_data():
                     stocks_db[code]["d"].append([d_str, f_net, t_net, tot_net, m_diff, s_diff])
         except Exception as e:
             print(f"Day {d_str} error: {e}")
-        time.sleep(1.0)
+        time.sleep(0.8)
 
     if not valid_days:
         empty_inst = {"date": "暫無資料", "date_range_5d": "暫無資料", "sectors": {}, "daily_top_stocks": [], "top_stocks_5d": {}}
-        return empty_inst, {"updated_days": [], "stocks": {}}
+        return empty_inst, {"days": [], "stocks": {}}
 
     latest_date = valid_days[0][1]
     latest_raw = valid_days[0][2]
     days_5 = valid_days[:5]
     oldest_5_date = days_5[-1][1]
 
-    # 1. 前一日各類股買賣超統計
     sector_stats = {"foreign": {}, "trust": {}, "total": {}}
     for row in latest_raw:
         code = row[0].strip()
@@ -242,7 +378,6 @@ def get_market_data():
         top_sell = [{"sector": k, "lots": round(v)} for k, v in sorted_items[-6:][::-1] if v < 0]
         result_sectors[key] = {"buy": top_buy, "sell": top_sell}
 
-    # 2. 近五日逐日 + 累計個股排行 (上市個股，排除 ETF)
     stock_names = {}
     cum_stats = {"foreign": {}, "trust": {}, "total": {}}
     daily_top_stocks = []
@@ -287,13 +422,16 @@ def main():
     tz_tw = datetime.timezone(datetime.timedelta(hours=8))
     now_str = datetime.datetime.now(tz_tw).strftime("%Y-%m-%d %H:%M")
 
+    us_indices, us_charts = get_us_indices_and_charts()
     twd_fx = get_3mo_series("TWD=X", decimals=3)
     vix = get_3mo_series("^VIX", decimals=2)
+    foreign_summary = get_foreign_20d_summary()
     inst_summary, stocks_payload = get_market_data()
 
     data = {
         "updated_at": now_str,
-        "us_indices": get_us_indices(),
+        "foreign_summary": foreign_summary,
+        "us_indices": us_indices,
         "twd_fx": twd_fx,
         "vix": vix,
         "institutional": inst_summary
@@ -305,7 +443,10 @@ def main():
     with open("stocks_10d.json", "w", encoding="utf-8") as f:
         json.dump(stocks_payload, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Updated successfully! Total stocks in 10d DB: {len(stocks_payload['stocks'])}")
+    with open("us_charts.json", "w", encoding="utf-8") as f:
+        json.dump({"updated_at": now_str, "indices": us_charts}, f, ensure_ascii=False, separators=(",", ":"))
+
+    print("All data updated successfully!")
 
 if __name__ == "__main__":
     main()
