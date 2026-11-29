@@ -3,9 +3,15 @@ import io
 import csv
 import json
 import time
+import socket
 import datetime
 import requests
+import urllib3
 import yfinance as yf
+
+# 強制使用 IPv4，避免 GitHub Actions 連線台灣官方網站時因 IPv6 報錯 (Errno 101)
+urllib3.util.connection.allowed_gai_family = lambda: socket.AF_INET
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
@@ -291,7 +297,6 @@ def fetch_close_prices_on_date(raw_ymd):
     prices = {}
     d_slash = f"{raw_ymd[:4]}/{raw_ymd[4:6]}/{raw_ymd[6:8]}"
 
-    # 1. 上市 (TWSE MI_INDEX)
     try:
         url = f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={raw_ymd}&type=ALLBUT0999&response=json"
         res = requests.get(url, headers=HEADERS, timeout=20).json()
@@ -310,7 +315,6 @@ def fetch_close_prices_on_date(raw_ymd):
     except Exception as e:
         print(f"TWSE close prices error {raw_ymd}: {e}")
 
-    # 2. 上櫃 (TPEx dailyQuotes)
     try:
         url = f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={d_slash}&response=json"
         res = requests.get(url, headers=HEADERS, timeout=20).json()
@@ -349,11 +353,30 @@ def update_tdcc_retail_weekly(now_str):
         except Exception as e:
             print(f"Load existing {db_file} error: {e}")
 
+    # 優先使用新版官方開放資料網域，失敗則改試備用網域
+    tdcc_urls = [
+        "https://opendata.tdcc.com.tw/getOD.ashx?id=1-5",
+        "https://smart.tdcc.com.tw/opendata/getOD.ashx?id=1-5"
+    ]
+
+    csv_text = ""
+    for url in tdcc_urls:
+        try:
+            res = requests.get(url, headers=HEADERS, timeout=30, verify=False)
+            if res.status_code == 200 and len(res.text) > 1000 and "," in res.text[:200]:
+                res.encoding = "utf-8-sig"
+                csv_text = res.text
+                print(f"TDCC downloaded from {url}")
+                break
+        except Exception as e:
+            print(f"TDCC fetch error ({url}): {e}")
+
+    if not csv_text:
+        print("TDCC open data unavailable, keeping existing retail_weekly.json")
+        return existing
+
     try:
-        url = "https://smart.tdcc.com.tw/opendata/getOD.ashx?id=1-5"
-        res = requests.get(url, headers=HEADERS, timeout=30)
-        res.encoding = "utf-8-sig"
-        reader = csv.reader(io.StringIO(res.text))
+        reader = csv.reader(io.StringIO(csv_text))
         header = next(reader, None)
 
         raw_week_ymd = ""
@@ -379,7 +402,7 @@ def update_tdcc_retail_weekly(now_str):
                 agg[code][2] += holders
 
         if not raw_week_ymd or not agg:
-            print("TDCC open data empty, keeping existing retail_weekly.json")
+            print("TDCC parsed empty, keeping existing retail_weekly.json")
             return existing
 
         week_str = f"{raw_week_ymd[:4]}-{raw_week_ymd[4:6]}-{raw_week_ymd[6:8]}"
@@ -390,7 +413,6 @@ def update_tdcc_retail_weekly(now_str):
             lots = round(shares_sum / 1000.0)
             entry = [week_str, round(pct_sum, 2), lots, holders_sum, close_prices.get(code)]
             hist_list = stocks_dict.get(code, [])
-            # 移除同日期舊紀錄避免重複，再重新排序保留最新 12 週
             hist_list = [x for x in hist_list if x[0] != week_str]
             hist_list.append(entry)
             hist_list.sort(key=lambda x: x[0])
@@ -401,7 +423,7 @@ def update_tdcc_retail_weekly(now_str):
         existing["stocks"] = stocks_dict
         print(f"TDCC retail updated for {week_str}: {len(agg)} stocks")
     except Exception as e:
-        print(f"TDCC fetch error: {e}")
+        print(f"TDCC parse error: {e}")
 
     return existing
 
