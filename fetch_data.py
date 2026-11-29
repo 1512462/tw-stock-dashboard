@@ -1,3 +1,6 @@
+import os
+import io
+import csv
 import json
 import time
 import datetime
@@ -24,8 +27,13 @@ def parse_int(val):
     except:
         return 0
 
+def parse_float(val):
+    try:
+        return float(str(val).replace(",", "").strip())
+    except:
+        return None
+
 def get_us_indices_and_charts():
-    """同時抓取美股四大指數最新報價，以及近半年 K 線 (OHLC) 與 5/10/20/60/120/180 日均線"""
     symbols = [
         ("^DJI", "道瓊工業指數"),
         ("^IXIC", "那斯達克綜合"),
@@ -54,7 +62,6 @@ def get_us_indices_and_charts():
                 tail_n = 120
                 sub = hist.iloc[-tail_n:]
                 dates = [d.strftime("%Y-%m-%d") for d in sub.index]
-                # ECharts K線格式: [開盤, 收盤, 最低, 最高]
                 ohlc = [
                     [round(float(r["Open"]), 2), round(float(r["Close"]), 2),
                      round(float(r["Low"]), 2), round(float(r["High"]), 2)]
@@ -66,20 +73,11 @@ def get_us_indices_and_charts():
                     return [round(float(v), 2) if v == v else None for v in s]
 
                 charts_results.append({
-                    "symbol": sym,
-                    "name": name,
-                    "latest": round(latest, 2),
-                    "change": change,
-                    "pct": pct,
-                    "date": date_str,
-                    "dates": dates,
-                    "ohlc": ohlc,
-                    "ma5": get_ma(5),
-                    "ma10": get_ma(10),
-                    "ma20": get_ma(20),
-                    "ma60": get_ma(60),
-                    "ma120": get_ma(120),
-                    "ma180": get_ma(180)
+                    "symbol": sym, "name": name, "latest": round(latest, 2),
+                    "change": change, "pct": pct, "date": date_str,
+                    "dates": dates, "ohlc": ohlc,
+                    "ma5": get_ma(5), "ma10": get_ma(10), "ma20": get_ma(20),
+                    "ma60": get_ma(60), "ma120": get_ma(120), "ma180": get_ma(180)
                 })
         except Exception as e:
             print(f"Error fetching {sym}: {e}")
@@ -178,12 +176,8 @@ def fetch_foreign_day(d_obj):
 
     return {
         "date": d_str,
-        "twse_buy": round(twse_buy, 2),
-        "twse_sell": round(twse_sell, 2),
-        "twse_net": round(twse_net, 2),
-        "tpex_buy": round(tpex_buy, 2),
-        "tpex_sell": round(tpex_sell, 2),
-        "tpex_net": round(tpex_net, 2),
+        "twse_buy": round(twse_buy, 2), "twse_sell": round(twse_sell, 2), "twse_net": round(twse_net, 2),
+        "tpex_buy": round(tpex_buy, 2), "tpex_sell": round(tpex_sell, 2), "tpex_net": round(tpex_net, 2),
         "total_net": round(twse_net + tpex_net, 2)
     }
 
@@ -215,20 +209,14 @@ def get_foreign_20d_summary():
         "date": latest["date"],
         "twse": {
             "buy": latest["twse_buy"], "sell": latest["twse_sell"],
-            "d1": latest["twse_net"],
-            "d5": sum_field(days_5, "twse_net"),
-            "d20": sum_field(days_20, "twse_net")
+            "d1": latest["twse_net"], "d5": sum_field(days_5, "twse_net"), "d20": sum_field(days_20, "twse_net")
         },
         "tpex": {
             "buy": latest["tpex_buy"], "sell": latest["tpex_sell"],
-            "d1": latest["tpex_net"],
-            "d5": sum_field(days_5, "tpex_net"),
-            "d20": sum_field(days_20, "tpex_net")
+            "d1": latest["tpex_net"], "d5": sum_field(days_5, "tpex_net"), "d20": sum_field(days_20, "tpex_net")
         },
         "total": {
-            "d1": latest["total_net"],
-            "d5": sum_field(days_5, "total_net"),
-            "d20": sum_field(days_20, "total_net")
+            "d1": latest["total_net"], "d5": sum_field(days_5, "total_net"), "d20": sum_field(days_20, "total_net")
         },
         "daily_20": list(reversed(days_20))
     }
@@ -297,6 +285,125 @@ def fetch_tpex_margin(d_obj):
     except Exception as e:
         print(f"TPEx margin error {date_slash}: {e}")
     return margin_map
+
+def fetch_close_prices_on_date(raw_ymd):
+    """抓取指定交易日 (YYYYMMDD) 之全市場上市＋上櫃收盤價"""
+    prices = {}
+    d_slash = f"{raw_ymd[:4]}/{raw_ymd[4:6]}/{raw_ymd[6:8]}"
+
+    # 1. 上市 (TWSE MI_INDEX)
+    try:
+        url = f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={raw_ymd}&type=ALLBUT0999&response=json"
+        res = requests.get(url, headers=HEADERS, timeout=20).json()
+        if res.get("stat") == "OK":
+            for tbl in res.get("tables", []):
+                fields = tbl.get("fields", [])
+                if "證券代號" in fields and "收盤價" in fields:
+                    c_idx = fields.index("證券代號")
+                    p_idx = fields.index("收盤價")
+                    for row in tbl.get("data", []):
+                        code = str(row[c_idx]).strip()
+                        p = parse_float(row[p_idx])
+                        if p is not None:
+                            prices[code] = round(p, 2)
+                    break
+    except Exception as e:
+        print(f"TWSE close prices error {raw_ymd}: {e}")
+
+    # 2. 上櫃 (TPEx dailyQuotes)
+    try:
+        url = f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={d_slash}&response=json"
+        res = requests.get(url, headers=HEADERS, timeout=20).json()
+        rows = []
+        fields = []
+        if res.get("tables") and res["tables"][0].get("data"):
+            rows = res["tables"][0]["data"]
+            fields = res["tables"][0].get("fields", [])
+        elif res.get("aaData"):
+            rows = res["aaData"]
+
+        p_idx = 2
+        for idx, f in enumerate(fields):
+            if "收盤" in str(f):
+                p_idx = idx
+                break
+        for row in rows:
+            if len(row) > p_idx:
+                code = str(row[0]).strip()
+                p = parse_float(row[p_idx])
+                if p is not None:
+                    prices[code] = round(p, 2)
+    except Exception as e:
+        print(f"TPEx close prices error {d_slash}: {e}")
+
+    return prices
+
+def update_tdcc_retail_weekly(now_str):
+    """抓取集保戶股權分散表(100張以下散戶)，並自動疊加保留最近 12 週歷史"""
+    db_file = "retail_weekly.json"
+    existing = {"updated_at": now_str, "latest_week": "", "stocks": {}}
+    if os.path.exists(db_file):
+        try:
+            with open(db_file, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+        except Exception as e:
+            print(f"Load existing {db_file} error: {e}")
+
+    try:
+        url = "https://smart.tdcc.com.tw/opendata/getOD.ashx?id=1-5"
+        res = requests.get(url, headers=HEADERS, timeout=30)
+        res.encoding = "utf-8-sig"
+        reader = csv.reader(io.StringIO(res.text))
+        header = next(reader, None)
+
+        raw_week_ymd = ""
+        agg = {}  # code -> [pct_sum, shares_sum, holders_sum]
+
+        for row in reader:
+            if len(row) < 6:
+                continue
+            d_val = row[0].strip()
+            code = row[1].strip()
+            level = parse_int(row[2])
+            # 集保級距 1~9 為 1股 ~ 100,000股（即 100 張以下散戶）
+            if 1 <= level <= 9 and code:
+                if not raw_week_ymd and len(d_val) == 8:
+                    raw_week_ymd = d_val
+                holders = parse_int(row[3])
+                shares = parse_int(row[4])
+                pct = parse_float(row[5]) or 0.0
+                if code not in agg:
+                    agg[code] = [0.0, 0, 0]
+                agg[code][0] += pct
+                agg[code][1] += shares
+                agg[code][2] += holders
+
+        if not raw_week_ymd or not agg:
+            print("TDCC open data empty, keeping existing retail_weekly.json")
+            return existing
+
+        week_str = f"{raw_week_ymd[:4]}-{raw_week_ymd[4:6]}-{raw_week_ymd[6:8]}"
+        close_prices = fetch_close_prices_on_date(raw_week_ymd)
+
+        stocks_dict = existing.get("stocks", {})
+        for code, (pct_sum, shares_sum, holders_sum) in agg.items():
+            lots = round(shares_sum / 1000.0)
+            entry = [week_str, round(pct_sum, 2), lots, holders_sum, close_prices.get(code)]
+            hist_list = stocks_dict.get(code, [])
+            # 移除同日期舊紀錄避免重複，再重新排序保留最新 12 週
+            hist_list = [x for x in hist_list if x[0] != week_str]
+            hist_list.append(entry)
+            hist_list.sort(key=lambda x: x[0])
+            stocks_dict[code] = hist_list[-12:]
+
+        existing["updated_at"] = now_str
+        existing["latest_week"] = week_str
+        existing["stocks"] = stocks_dict
+        print(f"TDCC retail updated for {week_str}: {len(agg)} stocks")
+    except Exception as e:
+        print(f"TDCC fetch error: {e}")
+
+    return existing
 
 def get_market_data():
     ind_map = get_stock_industry_map()
@@ -428,6 +535,7 @@ def main():
     vix = get_3mo_series("^VIX", decimals=2)
     foreign_summary = get_foreign_20d_summary()
     inst_summary, stocks_payload = get_market_data()
+    retail_weekly = update_tdcc_retail_weekly(now_str)
 
     data = {
         "updated_at": now_str,
@@ -446,6 +554,9 @@ def main():
 
     with open("us_charts.json", "w", encoding="utf-8") as f:
         json.dump({"updated_at": now_str, "indices": us_charts}, f, ensure_ascii=False, separators=(",", ":"))
+
+    with open("retail_weekly.json", "w", encoding="utf-8") as f:
+        json.dump(retail_weekly, f, ensure_ascii=False, separators=(",", ":"))
 
     print("All data updated successfully!")
 
