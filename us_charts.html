@@ -35,6 +35,9 @@
     async function loadUsCharts() {
       const container = document.getElementById('chartsGrid');
       try {
+        if (typeof echarts === 'undefined') {
+          throw new Error('圖表套件載入失敗，請重新整理網頁');
+        }
         const res = await fetch('./us_charts.json?t=' + Date.now());
         if (!res.ok) throw new Error('尚未產生資料');
         const payload = await res.json();
@@ -62,79 +65,83 @@
                   <span class="${color}">${sign}${idx.change} (${sign}${idx.pct}%)</span>
                 </div>
               </div>
-              <div id="us-chart-${i}" class="w-full h-96"></div>
+              <div id="us-chart-${i}" style="width: 100%; height: 400px;"></div>
             </section>
           `;
         }).join('');
 
-        payload.indices.forEach((idx, i) => {
-          const chart = echarts.init(document.getElementById(`us-chart-${i}`));
-          chartInstances.push(chart);
+        // 等待瀏覽器完成排版後再繪製圖表
+        requestAnimationFrame(() => {
+          payload.indices.forEach((idx, i) => {
+            const dom = document.getElementById(`us-chart-${i}`);
+            const chart = echarts.init(dom);
+            chartInstances.push(chart);
 
-          const option = {
-            backgroundColor: 'transparent',
-            tooltip: {
-              trigger: 'axis',
-              axisPointer: { type: 'cross' },
-              backgroundColor: 'rgba(15, 23, 42, 0.95)',
-              borderColor: '#334155',
-              textStyle: { color: '#e2e8f0', fontSize: 12 }
-            },
-            legend: {
-              top: 0,
-              textStyle: { color: '#cbd5e1', fontSize: 12 },
-              data: ['K線', '5日線', '10日線', '20日線', '60日線', '120日線', '180日線']
-            },
-            grid: { left: '6%', right: '3%', top: '12%', bottom: '12%' },
-            xAxis: {
-              type: 'category',
-              data: idx.dates,
-              axisLine: { lineStyle: { color: '#334155' } },
-              axisLabel: { color: '#94a3b8' }
-            },
-            yAxis: {
-              scale: true,
-              axisLabel: { color: '#94a3b8' },
-              splitLine: { lineStyle: { color: '#1e293b' } }
-            },
-            dataZoom: [
-              { type: 'inside', start: 0, end: 100 },
-              {
-                type: 'slider',
-                start: 0,
-                end: 100,
-                height: 20,
-                bottom: 5,
+            const option = {
+              backgroundColor: 'transparent',
+              tooltip: {
+                trigger: 'axis',
+                axisPointer: { type: 'cross' },
+                backgroundColor: 'rgba(15, 23, 42, 0.95)',
                 borderColor: '#334155',
-                textStyle: { color: '#94a3b8' }
-              }
-            ],
-            series: [
-              {
-                name: 'K線',
-                type: 'candlestick',
-                data: idx.ohlc,
-                itemStyle: {
-                  color: '#f43f5e',       // 紅漲
-                  color0: '#10b981',      // 綠跌
-                  borderColor: '#f43f5e',
-                  borderColor0: '#10b981'
-                }
+                textStyle: { color: '#e2e8f0', fontSize: 12 }
               },
-              { name: '5日線', type: 'line', data: idx.ma5, smooth: false, showSymbol: false, lineStyle: { width: 1.4, color: '#f59e0b' } },
-              { name: '10日線', type: 'line', data: idx.ma10, smooth: false, showSymbol: false, lineStyle: { width: 1.4, color: '#ec4899' } },
-              { name: '20日線', type: 'line', data: idx.ma20, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#38bdf8' } },
-              { name: '60日線', type: 'line', data: idx.ma60, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#22c55e' } },
-              { name: '120日線', type: 'line', data: idx.ma120, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#a855f7' } },
-              { name: '180日線', type: 'line', data: idx.ma180, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#ef4444' } }
-            ]
-          };
-          chart.setOption(option);
+              legend: {
+                top: 0,
+                textStyle: { color: '#cbd5e1', fontSize: 12 },
+                data: ['K線', '5日線', '10日線', '20日線', '60日線', '120日線', '180日線']
+              },
+              grid: { left: '6%', right: '3%', top: '12%', bottom: '15%' },
+              xAxis: {
+                type: 'category',
+                data: idx.dates,
+                axisLine: { lineStyle: { color: '#334155' } },
+                axisLabel: { color: '#94a3b8' }
+              },
+              yAxis: {
+                scale: true,
+                axisLabel: { color: '#94a3b8' },
+                splitLine: { lineStyle: { color: '#1e293b' } }
+              },
+              dataZoom: [
+                { type: 'inside', start: 0, end: 100 },
+                {
+                  type: 'slider',
+                  start: 0,
+                  end: 100,
+                  height: 20,
+                  bottom: 5,
+                  borderColor: '#334155',
+                  textStyle: { color: '#94a3b8' }
+                }
+              ],
+              series: [
+                {
+                  name: 'K線',
+                  type: 'candlestick',
+                  data: idx.ohlc,
+                  itemStyle: {
+                    color: '#f43f5e',
+                    color0: '#10b981',
+                    borderColor: '#f43f5e',
+                    borderColor0: '#10b981'
+                  }
+                },
+                { name: '5日線', type: 'line', data: idx.ma5, smooth: false, showSymbol: false, lineStyle: { width: 1.4, color: '#f59e0b' } },
+                { name: '10日線', type: 'line', data: idx.ma10, smooth: false, showSymbol: false, lineStyle: { width: 1.4, color: '#ec4899' } },
+                { name: '20日線', type: 'line', data: idx.ma20, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#38bdf8' } },
+                { name: '60日線', type: 'line', data: idx.ma60, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#22c55e' } },
+                { name: '120日線', type: 'line', data: idx.ma120, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#a855f7' } },
+                { name: '180日線', type: 'line', data: idx.ma180, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#ef4444' } }
+              ]
+            };
+            chart.setOption(option);
+          });
         });
 
         window.addEventListener('resize', () => chartInstances.forEach(c => c.resize()));
       } catch (err) {
-        container.innerHTML = '<div class="text-amber-400 text-sm">載入失敗，請確認已完成爬蟲更新。</div>';
+        container.innerHTML = `<div class="text-amber-400 text-sm">載入失敗：${err.message}</div>`;
       }
     }
 
