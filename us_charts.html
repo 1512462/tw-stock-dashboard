@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>美股四大指數均線走勢圖</title>
+  <title>美股四大指數 K 線與均線圖</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
   <div class="max-w-6xl mx-auto space-y-6">
@@ -14,30 +14,37 @@
       <div>
         <div class="flex items-center gap-3">
           <a href="index.html" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">← 返回戰情室</a>
-          <h1 class="text-xl md:text-2xl font-bold text-white">美股四大指數均線走勢圖</h1>
+          <h1 class="text-xl md:text-2xl font-bold text-white">美股四大指數 K 線與均線圖</h1>
         </div>
-        <p class="text-slate-400 text-xs md:text-sm mt-2">包含收盤價與 5日、10日、20日、60日、120日、180日均線（點擊圖表上方均線名稱可單獨隱藏或顯示）</p>
+        <p class="text-slate-400 text-xs md:text-sm mt-2">紅漲綠跌 K 棒搭配 5 / 10 / 20 / 60 / 120 / 180 日均線（點擊圖例可開關均線，支援滾輪縮放）</p>
       </div>
       <div id="updatedAt" class="text-xs text-slate-400 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 self-start sm:self-center">
         載入中...
       </div>
     </header>
 
-    <!-- 四大指數曲線圖容器 -->
+    <!-- 四大指數 K 線圖容器 -->
     <div id="chartsGrid" class="grid grid-cols-1 gap-6">
-      <div class="text-slate-400 text-sm">正在載入美股均線資料...</div>
+      <div class="text-slate-400 text-sm">正在載入美股 K 線與均線資料...</div>
     </div>
   </div>
 
   <script>
+    const chartInstances = [];
+
     async function loadUsCharts() {
       const container = document.getElementById('chartsGrid');
       try {
         const res = await fetch('./us_charts.json?t=' + Date.now());
-        if (!res.ok) throw new Error('尚未產生美股均線資料');
+        if (!res.ok) throw new Error('尚未產生資料');
         const payload = await res.json();
 
         document.getElementById('updatedAt').textContent = `最後更新：${payload.updated_at} (台灣時間)`;
+
+        if (!payload.indices || !payload.indices.length || !payload.indices[0].ohlc) {
+          container.innerHTML = '<div class="text-amber-400 text-sm">尚未產生 K 棒資料，請先至 GitHub Actions 手動執行一次爬蟲。</div>';
+          return;
+        }
 
         container.innerHTML = payload.indices.map((idx, i) => {
           const isUp = idx.change >= 0;
@@ -45,7 +52,7 @@
           const sign = isUp ? '+' : '';
           return `
             <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-              <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+              <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                 <div class="flex items-baseline gap-3">
                   <h2 class="text-lg font-bold text-white">${idx.name}</h2>
                   <span class="text-xs text-slate-400">${idx.symbol} ・ 最新日期 ${idx.date}</span>
@@ -55,47 +62,79 @@
                   <span class="${color}">${sign}${idx.change} (${sign}${idx.pct}%)</span>
                 </div>
               </div>
-              <div class="h-80">
-                <canvas id="us-chart-${i}"></canvas>
-              </div>
+              <div id="us-chart-${i}" class="w-full h-96"></div>
             </section>
           `;
         }).join('');
 
         payload.indices.forEach((idx, i) => {
-          new Chart(document.getElementById(`us-chart-${i}`), {
-            type: 'line',
-            data: {
-              labels: idx.dates,
-              datasets: [
-                { label: '收盤價', data: idx.close, borderColor: '#ffffff', borderWidth: 2.2, pointRadius: 0, tension: 0.1 },
-                { label: '5日線', data: idx.ma5, borderColor: '#f59e0b', borderWidth: 1.4, pointRadius: 0, tension: 0.1 },
-                { label: '10日線', data: idx.ma10, borderColor: '#ec4899', borderWidth: 1.4, pointRadius: 0, tension: 0.1 },
-                { label: '20日線', data: idx.ma20, borderColor: '#38bdf8', borderWidth: 1.5, pointRadius: 0, tension: 0.1 },
-                { label: '60日線', data: idx.ma60, borderColor: '#22c55e', borderWidth: 1.5, pointRadius: 0, tension: 0.1 },
-                { label: '120日線', data: idx.ma120, borderColor: '#a855f7', borderWidth: 1.5, pointRadius: 0, tension: 0.1 },
-                { label: '180日線', data: idx.ma180, borderColor: '#ef4444', borderWidth: 1.5, borderDash: [5, 3], pointRadius: 0, tension: 0.1 }
-              ]
+          const chart = echarts.init(document.getElementById(`us-chart-${i}`));
+          chartInstances.push(chart);
+
+          const option = {
+            backgroundColor: 'transparent',
+            tooltip: {
+              trigger: 'axis',
+              axisPointer: { type: 'cross' },
+              backgroundColor: 'rgba(15, 23, 42, 0.95)',
+              borderColor: '#334155',
+              textStyle: { color: '#e2e8f0', fontSize: 12 }
             },
-            options: {
-              responsive: true,
-              maintainAspectRatio: false,
-              interaction: { mode: 'index', intersect: false },
-              plugins: {
-                legend: {
-                  position: 'top',
-                  labels: { color: '#cbd5e1', boxWidth: 12, padding: 14, font: { size: 12 } }
+            legend: {
+              top: 0,
+              textStyle: { color: '#cbd5e1', fontSize: 12 },
+              data: ['K線', '5日線', '10日線', '20日線', '60日線', '120日線', '180日線']
+            },
+            grid: { left: '6%', right: '3%', top: '12%', bottom: '12%' },
+            xAxis: {
+              type: 'category',
+              data: idx.dates,
+              axisLine: { lineStyle: { color: '#334155' } },
+              axisLabel: { color: '#94a3b8' }
+            },
+            yAxis: {
+              scale: true,
+              axisLabel: { color: '#94a3b8' },
+              splitLine: { lineStyle: { color: '#1e293b' } }
+            },
+            dataZoom: [
+              { type: 'inside', start: 0, end: 100 },
+              {
+                type: 'slider',
+                start: 0,
+                end: 100,
+                height: 20,
+                bottom: 5,
+                borderColor: '#334155',
+                textStyle: { color: '#94a3b8' }
+              }
+            ],
+            series: [
+              {
+                name: 'K線',
+                type: 'candlestick',
+                data: idx.ohlc,
+                itemStyle: {
+                  color: '#f43f5e',       // 紅漲
+                  color0: '#10b981',      // 綠跌
+                  borderColor: '#f43f5e',
+                  borderColor0: '#10b981'
                 }
               },
-              scales: {
-                x: { ticks: { color: '#94a3b8', maxTicksLimit: 10 }, grid: { color: '#1e293b' } },
-                y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
-              }
-            }
-          });
+              { name: '5日線', type: 'line', data: idx.ma5, smooth: false, showSymbol: false, lineStyle: { width: 1.4, color: '#f59e0b' } },
+              { name: '10日線', type: 'line', data: idx.ma10, smooth: false, showSymbol: false, lineStyle: { width: 1.4, color: '#ec4899' } },
+              { name: '20日線', type: 'line', data: idx.ma20, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#38bdf8' } },
+              { name: '60日線', type: 'line', data: idx.ma60, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#22c55e' } },
+              { name: '120日線', type: 'line', data: idx.ma120, smooth: false, showSymbol: false, lineStyle: { width: 1.5, color: '#a855f7' } },
+              { name: '180日線', type: 'line', data: idx.ma180, smooth: false, showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#ef4444' } }
+            ]
+          };
+          chart.setOption(option);
         });
+
+        window.addEventListener('resize', () => chartInstances.forEach(c => c.resize()));
       } catch (err) {
-        container.innerHTML = '<div class="text-amber-400 text-sm">尚未產生美股均線資料，請先至 GitHub Actions 手動執行一次爬蟲。</div>';
+        container.innerHTML = '<div class="text-amber-400 text-sm">載入失敗，請確認已完成爬蟲更新。</div>';
       }
     }
 
