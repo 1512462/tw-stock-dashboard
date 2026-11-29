@@ -25,7 +25,7 @@ def parse_int(val):
         return 0
 
 def get_us_indices_and_charts():
-    """同時抓取美股四大指數最新報價，以及近半年含 5/10/20/60/120/180 日均線資料"""
+    """同時抓取美股四大指數最新報價，以及近半年 K 線 (OHLC) 與 5/10/20/60/120/180 日均線"""
     symbols = [
         ("^DJI", "道瓊工業指數"),
         ("^IXIC", "那斯達克綜合"),
@@ -37,7 +37,6 @@ def get_us_indices_and_charts():
 
     for sym, name in symbols:
         try:
-            # 抓 2 年資料以確保 180 日均線計算完整
             hist = yf.Ticker(sym).history(period="2y")
             if len(hist) >= 2:
                 closes = hist["Close"]
@@ -52,9 +51,16 @@ def get_us_indices_and_charts():
                     "change": change, "pct": pct, "date": date_str
                 })
 
-                # 計算各期均線並保留近 120 個交易日 (約半年) 供第二頁繪圖
                 tail_n = 120
-                dates = [d.strftime("%Y-%m-%d") for d in hist.index[-tail_n:]]
+                sub = hist.iloc[-tail_n:]
+                dates = [d.strftime("%Y-%m-%d") for d in sub.index]
+                # ECharts K線格式: [開盤, 收盤, 最低, 最高]
+                ohlc = [
+                    [round(float(r["Open"]), 2), round(float(r["Close"]), 2),
+                     round(float(r["Low"]), 2), round(float(r["High"]), 2)]
+                    for _, r in sub.iterrows()
+                ]
+
                 def get_ma(win):
                     s = closes.rolling(window=win).mean().iloc[-tail_n:]
                     return [round(float(v), 2) if v == v else None for v in s]
@@ -67,7 +73,7 @@ def get_us_indices_and_charts():
                     "pct": pct,
                     "date": date_str,
                     "dates": dates,
-                    "close": [round(float(v), 2) for v in closes.iloc[-tail_n:]],
+                    "ohlc": ohlc,
                     "ma5": get_ma(5),
                     "ma10": get_ma(10),
                     "ma20": get_ma(20),
@@ -118,7 +124,6 @@ def build_top10(stats_dict, stock_names):
     return result
 
 def fetch_foreign_day(d_obj):
-    """抓取單一交易日上市 & 上櫃外資買賣超金額（單位：億元），若非交易日回傳 None"""
     ymd = d_obj.strftime("%Y%m%d")
     d_slash = d_obj.strftime("%Y/%m/%d")
     d_str = d_obj.strftime("%Y-%m-%d")
@@ -126,7 +131,6 @@ def fetch_foreign_day(d_obj):
     twse_buy = twse_sell = twse_net = 0.0
     tpex_buy = tpex_sell = tpex_net = 0.0
 
-    # 1. 上市 (TWSE BFI82U)
     try:
         url = f"https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day&dayDate={ymd}&response=json"
         res = requests.get(url, headers=HEADERS, timeout=15).json()
@@ -141,7 +145,6 @@ def fetch_foreign_day(d_obj):
     except Exception:
         return None
 
-    # 2. 上櫃 (TPEx insti summary)
     try:
         url = f"https://www.tpex.org.tw/www/zh-tw/insti/summary?type=Daily&date={d_slash}&response=json"
         res = requests.get(url, headers=HEADERS, timeout=15).json()
@@ -185,7 +188,6 @@ def fetch_foreign_day(d_obj):
     }
 
 def get_foreign_20d_summary():
-    """往前抓滿最近 20 個有效交易日的外資上市／上櫃買賣超"""
     tz_tw = datetime.timezone(datetime.timedelta(hours=8))
     today = datetime.datetime.now(tz_tw)
     daily_list = []
@@ -202,7 +204,6 @@ def get_foreign_20d_summary():
     if not daily_list:
         return None
 
-    # daily_list[0] 是最新一日，反轉成由舊到新供圖表使用
     latest = daily_list[0]
     days_5 = daily_list[:5]
     days_20 = daily_list[:20]
