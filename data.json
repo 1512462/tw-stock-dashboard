@@ -1,5 +1,229 @@
 {
-  "updated_at": "2026-11-28 09:59",
+  "updated_at": "2026-11-29 11:22",
+  "foreign_summary": {
+    "date": "2026-11-27",
+    "twse": {
+      "buy": 2877.25,
+      "sell": 3173.53,
+      "d1": -296.28,
+      "d5": -2818.02,
+      "d20": -11216.36
+    },
+    "tpex": {
+      "buy": 422.01,
+      "sell": 453.51,
+      "d1": -31.49,
+      "d5": -110.55,
+      "d20": 44.43
+    },
+    "total": {
+      "d1": -327.78,
+      "d5": -2928.57,
+      "d20": -11171.92
+    },
+    "daily_20": [
+      {
+        "date": "2026-11-02",
+        "twse_buy": 3406.64,
+        "twse_sell": 4141.84,
+        "twse_net": -735.21,
+        "tpex_buy": 614.14,
+        "tpex_sell": 624.59,
+        "tpex_net": -10.45,
+        "total_net": -745.66
+      },
+      {
+        "date": "2026-11-03",
+        "twse_buy": 3538.95,
+        "twse_sell": 4612.02,
+        "twse_net": -1073.07,
+        "tpex_buy": 647.1,
+        "tpex_sell": 701.02,
+        "tpex_net": -53.92,
+        "total_net": -1126.99
+      },
+      {
+        "date": "2026-11-04",
+        "twse_buy": 4550.72,
+        "twse_sell": 6049.72,
+        "twse_net": -1499.0,
+        "tpex_buy": 966.15,
+        "tpex_sell": 988.56,
+        "tpex_net": -22.41,
+        "total_net": -1521.4
+      },
+      {
+        "date": "2026-11-05",
+        "twse_buy": 3543.51,
+        "twse_sell": 4568.12,
+        "twse_net": -1024.61,
+        "tpex_buy": 680.76,
+        "tpex_sell": 696.6,
+        "tpex_net": -15.84,
+        "total_net": -1040.45
+      },
+      {
+        "date": "2026-11-06",
+        "twse_buy": 4850.66,
+        "twse_sell": 5762.54,
+        "twse_net": -911.88,
+        "tpex_buy": 617.44,
+        "tpex_sell": 546.91,
+        "tpex_net": 70.53,
+        "total_net": -841.35
+      },
+      {
+        "date": "2026-11-09",
+        "twse_buy": 3205.92,
+        "twse_sell": 4106.49,
+        "twse_net": -900.56,
+        "tpex_buy": 481.15,
+        "tpex_sell": 510.71,
+        "tpex_net": -29.56,
+        "total_net": -930.13
+      },
+      {
+        "date": "2026-11-10",
+        "twse_buy": 3860.92,
+        "twse_sell": 4202.08,
+        "twse_net": -341.17,
+        "tpex_buy": 696.08,
+        "tpex_sell": 685.13,
+        "tpex_net": 10.95,
+        "total_net": -330.22
+      },
+      {
+        "date": "2026-11-11",
+        "twse_buy": 3397.13,
+        "twse_sell": 3404.8,
+        "twse_net": -7.66,
+        "tpex_buy": 654.82,
+        "tpex_sell": 674.03,
+        "tpex_net": -19.22,
+        "total_net": -26.88
+      },
+      {
+        "date": "2026-11-12",
+        "twse_buy": 3999.27,
+        "twse_sell": 4006.11,
+        "twse_net": -6.85,
+        "tpex_buy": 890.19,
+        "tpex_sell": 883.56,
+        "tpex_net": 6.63,
+        "total_net": -0.22
+      },
+      {
+        "date": "2026-11-13",
+        "twse_buy": 3784.84,
+        "twse_sell": 3496.47,
+        "twse_net": 288.37,
+        "tpex_buy": 685.58,
+        "tpex_sell": 647.68,
+        "tpex_net": 37.9,
+        "total_net": 326.27
+      },
+      {
+        "date": "2026-11-16",
+        "twse_buy": 3389.83,
+        "twse_sell": 4091.73,
+        "twse_net": -701.89,
+        "tpex_buy": 609.4,
+        "tpex_sell": 590.29,
+        "tpex_net": 19.12,
+        "total_net": -682.78
+      },
+      {
+        "date": "2026-11-17",
+        "twse_buy": 4497.12,
+        "twse_sell": 4878.06,
+        "twse_net": -380.94,
+        "tpex_buy": 731.49,
+        "tpex_sell": 672.46,
+        "tpex_net": 59.03,
+        "total_net": -321.9
+      },
+      {
+        "date": "2026-11-18",
+        "twse_buy": 4387.58,
+        "twse_sell": 5153.22,
+        "twse_net": -765.64,
+        "tpex_buy": 891.53,
+        "tpex_sell": 877.94,
+        "tpex_net": 13.59,
+        "total_net": -752.05
+      },
+      {
+        "date": "2026-11-19",
+        "twse_buy": 3774.53,
+        "twse_sell": 4017.65,
+        "twse_net": -243.12,
+        "tpex_buy": 494.81,
+        "tpex_sell": 482.96,
+        "tpex_net": 11.85,
+        "total_net": -231.27
+      },
+      {
+        "date": "2026-11-20",
+        "twse_buy": 3372.68,
+        "twse_sell": 3467.79,
+        "twse_net": -95.11,
+        "tpex_buy": 341.59,
+        "tpex_sell": 264.81,
+        "tpex_net": 76.78,
+        "total_net": -18.32
+      },
+      {
+        "date": "2026-11-23",
+        "twse_buy": 4848.14,
+        "twse_sell": 5137.62,
+        "twse_net": -289.48,
+        "tpex_buy": 789.0,
+        "tpex_sell": 680.16,
+        "tpex_net": 108.83,
+        "total_net": -180.65
+      },
+      {
+        "date": "2026-11-24",
+        "twse_buy": 1037.43,
+        "twse_sell": 1541.33,
+        "twse_net": -503.9,
+        "tpex_buy": 98.51,
+        "tpex_sell": 182.55,
+        "tpex_net": -84.04,
+        "total_net": -587.94
+      },
+      {
+        "date": "2026-11-25",
+        "twse_buy": 4578.32,
+        "twse_sell": 5814.87,
+        "twse_net": -1236.55,
+        "tpex_buy": 621.14,
+        "tpex_sell": 690.47,
+        "tpex_net": -69.33,
+        "total_net": -1305.87
+      },
+      {
+        "date": "2026-11-26",
+        "twse_buy": 3094.66,
+        "twse_sell": 3586.47,
+        "twse_net": -491.81,
+        "tpex_buy": 413.74,
+        "tpex_sell": 448.25,
+        "tpex_net": -34.52,
+        "total_net": -526.33
+      },
+      {
+        "date": "2026-11-27",
+        "twse_buy": 2877.25,
+        "twse_sell": 3173.53,
+        "twse_net": -296.28,
+        "tpex_buy": 422.01,
+        "tpex_sell": 453.51,
+        "tpex_net": -31.49,
+        "total_net": -327.78
+      }
+    ]
+  },
   "us_indices": [
     {
       "symbol": "^DJI",
