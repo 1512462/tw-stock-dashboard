@@ -343,17 +343,18 @@ def fetch_close_prices_on_date(raw_ymd):
     return prices
 
 def update_tdcc_retail_weekly(now_str):
-    """抓取集保戶股權分散表(100張以下散戶)，並自動疊加保留最近 12 週歷史"""
+    """抓取集保戶股權分散表(v2: 同步記錄 100張以下 / 100張以上 / 400張以上 / 1000張以上 與總發行張數)"""
     db_file = "retail_weekly.json"
-    existing = {"updated_at": now_str, "latest_week": "", "stocks": {}}
+    existing = {"updated_at": now_str, "latest_week": "", "format": "v2", "stocks": {}}
     if os.path.exists(db_file):
         try:
             with open(db_file, "r", encoding="utf-8") as f:
-                existing = json.load(f)
+                loaded = json.load(f)
+                if loaded.get("format") == "v2":
+                    existing = loaded
         except Exception as e:
             print(f"Load existing {db_file} error: {e}")
 
-    # 優先使用新版官方開放資料網域，失敗則改試備用網域
     tdcc_urls = [
         "https://opendata.tdcc.com.tw/getOD.ashx?id=1-5",
         "https://smart.tdcc.com.tw/opendata/getOD.ashx?id=1-5"
@@ -377,10 +378,18 @@ def update_tdcc_retail_weekly(now_str):
 
     try:
         reader = csv.reader(io.StringIO(csv_text))
-        header = next(reader, None)
+        next(reader, None)
 
         raw_week_ymd = ""
-        agg = {}  # code -> [pct_sum, shares_sum, holders_sum]
+        # agg[code] = {
+        #   "lt100": [pct, shares, holders],
+        #   "gt100": [pct, shares, holders],
+        #   "gt400": [pct, shares, holders],
+        #   "gt1000": [pct, shares, holders],
+        #   "total_shares": int,
+        #   "sum_shares": int
+        # }
+        agg = {}
 
         for row in reader:
             if len(row) < 6:
@@ -388,18 +397,47 @@ def update_tdcc_retail_weekly(now_str):
             d_val = row[0].strip()
             code = row[1].strip()
             level = parse_int(row[2])
-            # 集保級距 1~9 為 1股 ~ 100,000股（即 100 張以下散戶）
-            if 1 <= level <= 9 and code:
-                if not raw_week_ymd and len(d_val) == 8:
-                    raw_week_ymd = d_val
-                holders = parse_int(row[3])
-                shares = parse_int(row[4])
-                pct = parse_float(row[5]) or 0.0
-                if code not in agg:
-                    agg[code] = [0.0, 0, 0]
-                agg[code][0] += pct
-                agg[code][1] += shares
-                agg[code][2] += holders
+            if not code or level <= 0:
+                continue
+
+            if not raw_week_ymd and len(d_val) == 8:
+                raw_week_ymd = d_val
+
+            holders = parse_int(row[3])
+            shares = parse_int(row[4])
+            pct = parse_float(row[5]) or 0.0
+
+            if code not in agg:
+                agg[code] = {
+                    "lt100": [0.0, 0, 0],
+                    "gt100": [0.0, 0, 0],
+                    "gt400": [0.0, 0, 0],
+                    "gt1000": [0.0, 0, 0],
+                    "total_shares": 0,
+                    "sum_shares": 0
+                }
+
+            rec = agg[code]
+            if 1 <= level <= 15:
+                rec["sum_shares"] += shares
+            if 1 <= level <= 9:
+                rec["lt100"][0] += pct
+                rec["lt100"][1] += shares
+                rec["lt100"][2] += holders
+            elif 10 <= level <= 15:
+                rec["gt100"][0] += pct
+                rec["gt100"][1] += shares
+                rec["gt100"][2] += holders
+                if level >= 12:
+                    rec["gt400"][0] += pct
+                    rec["gt400"][1] += shares
+                    rec["gt400"][2] += holders
+                if level == 15:
+                    rec["gt1000"][0] += pct
+                    rec["gt1000"][1] += shares
+                    rec["gt1000"][2] += holders
+            elif level == 17:
+                rec["total_shares"] = shares
 
         if not raw_week_ymd or not agg:
             print("TDCC parsed empty, keeping existing retail_weekly.json")
@@ -409,19 +447,39 @@ def update_tdcc_retail_weekly(now_str):
         close_prices = fetch_close_prices_on_date(raw_week_ymd)
 
         stocks_dict = existing.get("stocks", {})
-        for code, (pct_sum, shares_sum, holders_sum) in agg.items():
-            lots = round(shares_sum / 1000.0)
-            entry = [week_str, round(pct_sum, 2), lots, holders_sum, close_prices.get(code)]
-            hist_list = stocks_dict.get(code, [])
+
+        def pack_tier(arr):
+            return [round(arr[0], 2), round(arr[1] / 1000.0), arr[2]]
+
+        for code, rec in agg.items():
+            tot_shares = rec["total_shares"] if rec["total_shares"] > 0 else rec["sum_shares"]
+            total_lots = round(tot_shares / 1000.0)
+            # 單週格式: [date, close, lt100, gt100, gt400, gt1000]
+            entry = [
+                week_str,
+                close_prices.get(code),
+                pack_tier(rec["lt100"]),
+                pack_tier(rec["gt100"]),
+                pack_tier(rec["gt400"]),
+                pack_tier(rec["gt1000"])
+            ]
+
+            prev_obj = stocks_dict.get(code)
+            hist_list = prev_obj["h"] if isinstance(prev_obj, dict) and "h" in prev_obj else []
             hist_list = [x for x in hist_list if x[0] != week_str]
             hist_list.append(entry)
             hist_list.sort(key=lambda x: x[0])
-            stocks_dict[code] = hist_list[-12:]
+
+            stocks_dict[code] = {
+                "t": total_lots,
+                "h": hist_list[-12:]
+            }
 
         existing["updated_at"] = now_str
         existing["latest_week"] = week_str
+        existing["format"] = "v2"
         existing["stocks"] = stocks_dict
-        print(f"TDCC retail updated for {week_str}: {len(agg)} stocks")
+        print(f"TDCC multi-tier updated for {week_str}: {len(agg)} stocks")
     except Exception as e:
         print(f"TDCC parse error: {e}")
 
