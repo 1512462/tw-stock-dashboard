@@ -4,6 +4,7 @@ import csv
 import json
 import time
 import socket
+import argparse
 import datetime
 import requests
 import urllib3
@@ -381,14 +382,6 @@ def update_tdcc_retail_weekly(now_str):
         next(reader, None)
 
         raw_week_ymd = ""
-        # agg[code] = {
-        #   "lt100": [pct, shares, holders],
-        #   "gt100": [pct, shares, holders],
-        #   "gt400": [pct, shares, holders],
-        #   "gt1000": [pct, shares, holders],
-        #   "total_shares": int,
-        #   "sum_shares": int
-        # }
         agg = {}
 
         for row in reader:
@@ -454,7 +447,6 @@ def update_tdcc_retail_weekly(now_str):
         for code, rec in agg.items():
             tot_shares = rec["total_shares"] if rec["total_shares"] > 0 else rec["sum_shares"]
             total_lots = round(tot_shares / 1000.0)
-            # 單週格式: [date, close, lt100, gt100, gt400, gt1000]
             entry = [
                 week_str,
                 close_prices.get(code),
@@ -607,38 +599,59 @@ def get_market_data():
     return inst_summary, stocks_payload
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=["all", "tw", "us"], default="all")
+    args = parser.parse_args()
+    mode = args.mode
+
     tz_tw = datetime.timezone(datetime.timedelta(hours=8))
     now_str = datetime.datetime.now(tz_tw).strftime("%Y-%m-%d %H:%M")
 
-    us_indices, us_charts = get_us_indices_and_charts()
-    twd_fx = get_3mo_series("TWD=X", decimals=3)
-    vix = get_3mo_series("^VIX", decimals=2)
-    foreign_summary = get_foreign_20d_summary()
-    inst_summary, stocks_payload = get_market_data()
-    retail_weekly = update_tdcc_retail_weekly(now_str)
+    # 讀取現有 data.json，讓單邊更新時能保留另一邊的資料與更新時間
+    data = {}
+    if os.path.exists("data.json"):
+        try:
+            with open("data.json", "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            print(f"Load existing data.json error: {e}")
 
-    data = {
-        "updated_at": now_str,
-        "foreign_summary": foreign_summary,
-        "us_indices": us_indices,
-        "twd_fx": twd_fx,
-        "vix": vix,
-        "institutional": inst_summary
-    }
+    data["updated_at"] = now_str
+
+    if mode in ("all", "us"):
+        print("Fetching US indices, FX, and VIX...")
+        us_indices, us_charts = get_us_indices_and_charts()
+        twd_fx = get_3mo_series("TWD=X", decimals=3)
+        vix = get_3mo_series("^VIX", decimals=2)
+
+        data["us_indices"] = us_indices
+        data["twd_fx"] = twd_fx
+        data["vix"] = vix
+        data["us_updated_at"] = now_str
+
+        with open("us_charts.json", "w", encoding="utf-8") as f:
+            json.dump({"updated_at": now_str, "indices": us_charts}, f, ensure_ascii=False, separators=(",", ":"))
+
+    if mode in ("all", "tw"):
+        print("Fetching TW institutional, margin, and TDCC retail data...")
+        foreign_summary = get_foreign_20d_summary()
+        inst_summary, stocks_payload = get_market_data()
+        retail_weekly = update_tdcc_retail_weekly(now_str)
+
+        data["foreign_summary"] = foreign_summary
+        data["institutional"] = inst_summary
+        data["tw_updated_at"] = now_str
+
+        with open("stocks_10d.json", "w", encoding="utf-8") as f:
+            json.dump(stocks_payload, f, ensure_ascii=False, separators=(",", ":"))
+
+        with open("retail_weekly.json", "w", encoding="utf-8") as f:
+            json.dump(retail_weekly, f, ensure_ascii=False, separators=(",", ":"))
 
     with open("data.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
-    with open("stocks_10d.json", "w", encoding="utf-8") as f:
-        json.dump(stocks_payload, f, ensure_ascii=False, separators=(",", ":"))
-
-    with open("us_charts.json", "w", encoding="utf-8") as f:
-        json.dump({"updated_at": now_str, "indices": us_charts}, f, ensure_ascii=False, separators=(",", ":"))
-
-    with open("retail_weekly.json", "w", encoding="utf-8") as f:
-        json.dump(retail_weekly, f, ensure_ascii=False, separators=(",", ":"))
-
-    print("All data updated successfully!")
+    print(f"Data updated successfully! (mode={mode})")
 
 if __name__ == "__main__":
     main()
