@@ -10,12 +10,12 @@
 <body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
   <div class="max-w-6xl mx-auto space-y-6">
     <!-- Header -->
-    <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4">
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4 gap-3">
       <div>
         <h1 class="text-2xl md:text-3xl font-bold text-white">台股盤前戰情室</h1>
-        <p class="text-slate-400 text-sm mt-1">每日開盤前自動更新：個股籌碼與散戶持股・外資 5/20 日趨勢・美股四大指數・匯率與 VIX</p>
+        <p class="text-slate-400 text-sm mt-1">自動排程更新：台股 19:00 / 21:30 盤後籌碼・美股 08:00 四大指數、匯率與 VIX</p>
       </div>
-      <div id="updatedAt" class="text-xs text-slate-400 mt-2 md:mt-0 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
+      <div id="updatedAt" class="text-xs text-slate-400 bg-slate-900 px-3.5 py-2 rounded-lg border border-slate-800 space-y-1 self-start md:self-center">
         載入中...
       </div>
     </header>
@@ -25,7 +25,7 @@
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
           <h2 class="text-lg font-semibold text-slate-200">一、個股籌碼與散戶持股查詢（上市＋上櫃）</h2>
-          <p class="text-xs text-slate-400 mt-0.5">輸入股票代號（如 2330、2303、8069），跳轉至專屬頁面查看「100 張以下散戶雙軸圖」與「近十日法人資券」</p>
+          <p class="text-xs text-slate-400 mt-0.5">輸入股票代號（如 2330、2303、8069），跳轉至專屬頁面查看「近十日法人資券」與「集保大戶／散戶雙軸圖」</p>
         </div>
         <div class="flex gap-2">
           <input id="stockSearchInput" type="text" placeholder="輸入股票代號 (例: 2303)"
@@ -180,14 +180,25 @@
         if (!res.ok) throw new Error('尚未產生資料');
         const data = await res.json();
 
-        document.getElementById('updatedAt').textContent = `最後更新：${data.updated_at} (台灣時間)`;
+        const twTime = data.tw_updated_at || data.updated_at || '尚無紀錄';
+        const usTime = data.us_updated_at || data.updated_at || '尚無紀錄';
+        document.getElementById('updatedAt').innerHTML = `
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-slate-400">台股籌碼更新</span>
+            <span class="text-sky-300 font-medium">${twTime}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-slate-400">美股／匯率更新</span>
+            <span class="text-amber-300 font-medium">${usTime}</span>
+          </div>
+        `;
 
         if (data.foreign_summary && data.foreign_summary.daily_20) {
           globalForeignData = data.foreign_summary;
           renderForeignSummary();
         }
 
-        document.getElementById('usIndices').innerHTML = data.us_indices.map(item => {
+        document.getElementById('usIndices').innerHTML = (data.us_indices || []).map(item => {
           const isUp = item.change >= 0;
           const color = isUp ? 'text-rose-400' : 'text-emerald-400';
           const sign = isUp ? '+' : '';
@@ -203,8 +214,8 @@
         }).join('');
 
         const fx = data.twd_fx;
-        const fxVals = fx.values || fx.rates || [];
-        if (fx.latest !== null && fxVals.length) {
+        const fxVals = fx ? (fx.values || fx.rates || []) : [];
+        if (fx && fx.latest !== null && fxVals.length) {
           const fxColor = fx.change >= 0 ? 'text-emerald-400' : 'text-rose-400';
           const fxDesc = fx.change >= 0 ? '貶值' : '升值';
           document.getElementById('fxLatest').innerHTML =
@@ -255,7 +266,7 @@
         <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-2">
           <div class="text-xs text-slate-400 font-medium">${title}</div>
           <div class="flex justify-between items-baseline border-b border-slate-800/70 pb-1.5">
-            <span class="text-xs text-slate-400">昨日單日</span>
+            <span class="text-xs text-slate-400">最新單日</span>
             <span class="text-base">${fmtBillionSpan(obj.d1)}</span>
           </div>
           <div class="flex justify-between items-baseline border-b border-slate-800/70 pb-1.5">
