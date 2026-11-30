@@ -18,11 +18,15 @@
           <p id="pageSub" class="text-xs text-slate-400 mt-0.5">近十日法人與融資券・集保大戶／散戶智慧分級對照</p>
         </div>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <input id="quickSearchInput" type="text" placeholder="切換股票代號 (例: 2330)"
           class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500 w-44"
           onkeydown="if(event.key==='Enter') switchStock()" />
         <button onclick="switchStock()" class="px-4 py-1.5 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-500 text-white">查詢</button>
+        <button id="copyAiBtn" onclick="copyChipsForAI()" disabled
+          class="px-3.5 py-1.5 rounded-lg text-sm font-medium bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white transition">
+          複製籌碼給 AI
+        </button>
       </div>
     </header>
 
@@ -71,8 +75,11 @@
 
   <script>
     let chartInst = null;
+    let currentStockCode = '';
+    let currentStock10d = null;
     let currentStockTdcc = null; // { t: totalLots, h: [...] }
     let currentTier = 'lt100';
+    let copyResetTimer = null;
 
     const TIER_CONFIG = {
       lt100:  { idx: 2, label: '100 張以下（散戶）', shortLabel: '散戶持股比例 (%)', isRetail: true,  barColor: 'rgba(245, 158, 11, 0.78)', axisColor: '#fbbf24', valueColor: 'text-amber-400' },
@@ -93,6 +100,12 @@
       return `<span class="text-slate-500">0</span>`;
     }
 
+    function fmtPlainNum(n) {
+      if (n > 0) return `+${n.toLocaleString()}`;
+      if (n < 0) return `${n.toLocaleString()}`;
+      return '0';
+    }
+
     function fmtLotsWan(lots) {
       if (lots >= 10000) return `${(lots / 10000).toFixed(2)} 萬張`;
       return `${lots.toLocaleString()} 張`;
@@ -103,7 +116,6 @@
       if (diff === 0) return '<span class="text-xs text-slate-400">較上週持平</span>';
       const sign = diff > 0 ? '+' : '';
       const valStr = Number.isInteger(diff) ? diff.toLocaleString() : diff.toFixed(2);
-      // 散戶增加偏空(綠)、減少偏多(紅)；大戶增加偏多(紅)、減少偏空(綠)
       const isBullish = isRetail ? (diff < 0) : (diff > 0);
       const color = isBullish ? 'text-rose-400' : 'text-emerald-400';
       const tag = isRetail
@@ -114,7 +126,6 @@
 
     function getSmartDefaultTier(totalLots, latestClose) {
       if (totalLots && latestClose) {
-        // 市值(億元) = 總張數 * 1000 * 股價 / 1e8 = 總張數 * 股價 / 100000
         const mktCap = (totalLots * latestClose) / 100000;
         const capStr = Math.round(mktCap).toLocaleString();
         if (mktCap >= 1000 && totalLots >= 500000) {
@@ -134,10 +145,87 @@
       renderTdccSection();
     }
 
+    function buildChipsMarkdown() {
+      const stockName = currentStock10d ? currentStock10d.n : '';
+      const marketTag = currentStock10d ? `（${currentStock10d.m}）` : '';
+      const lines = [];
+
+      lines.push(`【個股籌碼資料】${currentStockCode} ${stockName}${marketTag}`);
+      lines.push('');
+
+      // 一、近十日三大法人與融資券明細
+      lines.push('一、近十日三大法人與融資券明細（單位：張）');
+      if (currentStock10d && currentStock10d.d && currentStock10d.d.length) {
+        lines.push('| 日期 | 外資 | 投信 | 三大法人 | 融資增減 | 融券增減 |');
+        lines.push('| :--- | ---: | ---: | ---: | ---: | ---: |');
+        let sumF = 0, sumT = 0, sumTot = 0, sumM = 0, sumS = 0;
+        currentStock10d.d.forEach(r => {
+          sumF += r[1]; sumT += r[2]; sumTot += r[3]; sumM += r[4]; sumS += r[5];
+          lines.push(`| ${r[0]} | ${fmtPlainNum(r[1])} | ${fmtPlainNum(r[2])} | ${fmtPlainNum(r[3])} | ${fmtPlainNum(r[4])} | ${fmtPlainNum(r[5])} |`);
+        });
+        lines.push(`| 近 ${currentStock10d.d.length} 日合計 | ${fmtPlainNum(sumF)} | ${fmtPlainNum(sumT)} | ${fmtPlainNum(sumTot)} | ${fmtPlainNum(sumM)} | ${fmtPlainNum(sumS)} |`);
+      } else {
+        lines.push('（暫無近十日法人資券明細）');
+      }
+
+      // 二、集保籌碼與週收盤價對照（最近 4 週）
+      if (currentStockTdcc && currentStockTdcc.h && currentStockTdcc.h.length) {
+        const recent4 = currentStockTdcc.h.slice(-4);
+        lines.push('');
+        lines.push(`二、集保籌碼與週收盤價對照（近 ${recent4.length} 週）`);
+        lines.push('| 結算日 | 週收盤價 | 100張以下(散戶) | 400張以上 | 1,000張以上 |');
+        lines.push('| :--- | ---: | ---: | ---: | ---: |');
+        recent4.forEach(row => {
+          const closeStr = row[1] !== null && row[1] !== undefined ? row[1] : '-';
+          const lt100Pct = row[2] ? `${row[2][0].toFixed(2)}%` : '-';
+          const gt400Pct = row[4] ? `${row[4][0].toFixed(2)}%` : '-';
+          const gt1000Pct = row[5] ? `${row[5][0].toFixed(2)}%` : '-';
+          lines.push(`| ${row[0]} | ${closeStr} | ${lt100Pct} | ${gt400Pct} | ${gt1000Pct} |`);
+        });
+      }
+
+      return lines.join('\n');
+    }
+
+    async function copyChipsForAI() {
+      if (!currentStock10d && !currentStockTdcc) return;
+      const text = buildChipsMarkdown();
+      const btn = document.getElementById('copyAiBtn');
+
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+
+        btn.textContent = '已複製！';
+        btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+        btn.classList.add('bg-sky-600');
+
+        if (copyResetTimer) clearTimeout(copyResetTimer);
+        copyResetTimer = setTimeout(() => {
+          btn.textContent = '複製籌碼給 AI';
+          btn.classList.remove('bg-sky-600');
+          btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+        }, 2000);
+      } catch (err) {
+        alert('複製失敗，請確認瀏覽器剪貼簿權限。');
+      }
+    }
+
     async function initPage() {
       const params = new URLSearchParams(window.location.search);
       const code = (params.get('code') || '').trim();
       const statusBox = document.getElementById('statusBox');
+      const copyBtn = document.getElementById('copyAiBtn');
 
       if (!code) {
         statusBox.textContent = '請在右上角輸入四碼股票代號（例如 2330、2303）進行查詢。';
@@ -147,6 +235,7 @@
         return;
       }
 
+      currentStockCode = code;
       document.getElementById('quickSearchInput').value = code;
 
       try {
@@ -169,6 +258,10 @@
           return;
         }
 
+        currentStock10d = item10d || null;
+        currentStockTdcc = (tdccItem && tdccItem.h && tdccItem.h.length) ? tdccItem : null;
+        copyBtn.disabled = false;
+
         const stockName = item10d ? item10d.n : '';
         const marketTag = item10d ? `（${item10d.m}）` : '';
         document.title = `${code} ${stockName} - 個股籌碼分析`;
@@ -178,16 +271,15 @@
         renderInstTable(item10d);
 
         // 2. 渲染集保分級區（自動智慧預設）
-        if (dbRetail.format !== 'v2' || !tdccItem || !tdccItem.h || !tdccItem.h.length) {
+        if (!currentStockTdcc) {
           document.getElementById('retailCards').innerHTML =
             '<div class="col-span-3 text-sm text-amber-400">請先至 GitHub Actions 手動執行一次爬蟲，以升級至多級距集保資料庫（v2）。</div>';
           document.getElementById('tierButtons').classList.add('hidden');
           return;
         }
 
-        currentStockTdcc = tdccItem;
-        const latestRow = tdccItem.h[tdccItem.h.length - 1];
-        const smart = getSmartDefaultTier(tdccItem.t, latestRow[1]);
+        const latestRow = currentStockTdcc.h[currentStockTdcc.h.length - 1];
+        const smart = getSmartDefaultTier(currentStockTdcc.t, latestRow[1]);
         currentTier = smart.tier;
 
         const badgeEl = document.getElementById('smartTierBadge');
@@ -259,7 +351,6 @@
       const cardsBox = document.getElementById('retailCards');
       const hintBox = document.getElementById('retailHint');
 
-      // 更新按鈕樣式
       Object.keys(TIER_CONFIG).forEach(k => {
         const btn = document.getElementById('tier-' + k);
         if (!btn) return;
@@ -270,10 +361,10 @@
 
       document.getElementById('tdccTitle').textContent = `二、${cfg.label}持股與週收盤價對照`;
 
-      const latestRow = list[list.length - 1]; // [date, close, lt100, gt100, gt400, gt1000]
+      const latestRow = list[list.length - 1];
       const prevRow = list.length >= 2 ? list[list.length - 2] : null;
 
-      const latestTier = latestRow[cfg.idx]; // [pct, lots, holders]
+      const latestTier = latestRow[cfg.idx];
       const prevTier = prevRow ? prevRow[cfg.idx] : null;
 
       const diffPct = prevTier ? (latestTier[0] - prevTier[0]) : null;
