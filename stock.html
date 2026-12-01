@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>個股籌碼與集保分析</title>
+  <title>個股籌碼與技術分析</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 </head>
@@ -15,7 +15,7 @@
         <a href="index.html" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">← 返回戰情室</a>
         <div>
           <h1 id="pageTitle" class="text-xl md:text-2xl font-bold text-white">個股籌碼分析</h1>
-          <p id="pageSub" class="text-xs text-slate-400 mt-0.5">近十日法人與融資券・集保大戶／散戶智慧分級對照</p>
+          <p id="pageSub" class="text-xs text-slate-400 mt-0.5">日 K 均線與 KD 指標・近十日法人資券・集保大戶／散戶智慧分級</p>
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -33,21 +33,48 @@
     <!-- 錯誤／提示訊息 -->
     <div id="statusBox" class="hidden bg-slate-900 border border-amber-700/60 text-amber-300 rounded-xl p-4 text-sm"></div>
 
-    <!-- 區塊一：近十日法人與融資券明細表 -->
+    <!-- 區塊一：個股日 K 線、均線、缺口與 KD 指標 -->
+    <section id="klineSection" class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 class="text-lg font-semibold text-slate-200">一、個股日 K 線、均線與 KD 指標</h2>
+          <span class="text-xs px-2.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/60">
+            ※ 僅為收盤後價格，即時交易價格請自行查看券商 App
+          </span>
+        </div>
+        <div id="klineDateNote" class="text-xs text-slate-400">載入日線資料中...</div>
+      </div>
+
+      <!-- 前日收盤 & 當日 OHLC 摘要列 -->
+      <div id="priceSummaryBar" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-sm">
+        <div class="col-span-full text-xs text-slate-500">正在讀取收盤價資料...</div>
+      </div>
+
+      <!-- ECharts K線 + 均線 + 缺口 + KD 圖表 -->
+      <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+        <div id="klineChart" style="width: 100%; height: 540px;"></div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>淺灰色區塊：多方／空方跳空缺口（延伸至回補日或最新交易日）｜KD 指標：紅線 %K、藍線 %D</span>
+        <span>提示：可於圖表內滾動滑鼠縮放，或點擊上方均線名稱開關顯示</span>
+      </div>
+    </section>
+
+    <!-- 區塊二：近十日法人與融資券明細表 -->
     <section id="instSection" class="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div class="flex items-baseline justify-between mb-4">
-        <h2 class="text-lg font-semibold text-slate-200">一、近十日三大法人與融資券明細</h2>
+        <h2 class="text-lg font-semibold text-slate-200">二、近十日三大法人與融資券明細</h2>
         <span class="text-xs text-slate-400">單位：張</span>
       </div>
       <div id="instTableBox" class="text-sm text-slate-400">載入中...</div>
     </section>
 
-    <!-- 區塊二：集保股權分散與週收盤價雙軸對照 -->
+    <!-- 區塊三：集保股權分散與週收盤價雙軸對照 -->
     <section id="retailSection" class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <div class="flex flex-wrap items-center gap-2">
-            <h2 id="tdccTitle" class="text-lg font-semibold text-slate-200">二、集保籌碼與週收盤價對照</h2>
+            <h2 id="tdccTitle" class="text-lg font-semibold text-slate-200">三、集保籌碼與週收盤價對照</h2>
             <span id="smartTierBadge" class="hidden text-xs px-2.5 py-0.5 rounded-full bg-sky-900/60 text-sky-300 border border-sky-700/60"></span>
           </div>
           <p id="retailDateNote" class="text-xs text-slate-400 mt-1">資料來源：臺灣集中保管結算所（每週自動累積，最多保留近 12 週）</p>
@@ -74,10 +101,11 @@
   </div>
 
   <script>
+    let klineChartInst = null;
     let chartInst = null;
     let currentStockCode = '';
     let currentStock10d = null;
-    let currentStockTdcc = null; // { t: totalLots, h: [...] }
+    let currentStockTdcc = null;
     let currentTier = 'lt100';
     let copyResetTimer = null;
 
@@ -145,6 +173,290 @@
       renderTdccSection();
     }
 
+    // === 技術指標計算 ===
+    function calcMA(closes, period) {
+      return closes.map((_, i) => {
+        if (i < period - 1) return null;
+        let sum = 0;
+        for (let j = 0; j < period; j++) sum += closes[i - j];
+        return +(sum / period).toFixed(2);
+      });
+    }
+
+    function calcKD(rows, period = 9) {
+      const kArr = [];
+      const dArr = [];
+      let prevK = 50;
+      let prevD = 50;
+
+      for (let i = 0; i < rows.length; i++) {
+        if (i < period - 1) {
+          kArr.push(null);
+          dArr.push(null);
+          continue;
+        }
+        let highest = -Infinity;
+        let lowest = Infinity;
+        for (let j = i - period + 1; j <= i; j++) {
+          if (rows[j].max > highest) highest = rows[j].max;
+          if (rows[j].min < lowest) lowest = rows[j].min;
+        }
+        const rsv = highest === lowest ? 50 : ((rows[i].close - lowest) / (highest - lowest)) * 100;
+        const k = (2 / 3) * prevK + (1 / 3) * rsv;
+        const d = (2 / 3) * prevD + (1 / 3) * k;
+        kArr.push(+k.toFixed(2));
+        dArr.push(+d.toFixed(2));
+        prevK = k;
+        prevD = d;
+      }
+      return { kArr, dArr };
+    }
+
+    function buildGapMarkAreas(visRows) {
+      const areas = [];
+      const lastDate = visRows[visRows.length - 1].date;
+
+      for (let i = 1; i < visRows.length; i++) {
+        const prev = visRows[i - 1];
+        const curr = visRows[i];
+
+        // 多方缺口：今日最低 > 昨日最高
+        if (curr.min > prev.max) {
+          let endDate = lastDate;
+          for (let j = i + 1; j < visRows.length; j++) {
+            if (visRows[j].min <= prev.max) {
+              endDate = visRows[j].date;
+              break;
+            }
+          }
+          areas.push([
+            { xAxis: curr.date, yAxis: prev.max, name: '多方缺口' },
+            { xAxis: endDate, yAxis: curr.min }
+          ]);
+        }
+
+        // 空方缺口：今日最高 < 昨日最低
+        if (curr.max < prev.min) {
+          let endDate = lastDate;
+          for (let j = i + 1; j < visRows.length; j++) {
+            if (visRows[j].max >= prev.min) {
+              endDate = visRows[j].date;
+              break;
+            }
+          }
+          areas.push([
+            { xAxis: curr.date, yAxis: curr.max, name: '空方缺口' },
+            { xAxis: endDate, yAxis: prev.min }
+          ]);
+        }
+      }
+      return areas;
+    }
+
+    async function loadKlineData(code) {
+      const summaryBar = document.getElementById('priceSummaryBar');
+      const dateNote = document.getElementById('klineDateNote');
+
+      try {
+        // 往前抓 15 個月，確保 MA120 有足夠暖機資料
+        const start = new Date();
+        start.setMonth(start.getMonth() - 15);
+        const startStr = start.toISOString().slice(0, 10);
+
+        const url = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${startStr}`;
+        const res = await fetch(url);
+        const json = await res.json();
+
+        const rows = (json.data || []).filter(r => r.open > 0 && r.close > 0 && r.max > 0 && r.min > 0);
+        if (rows.length < 2) {
+          dateNote.textContent = '查無日線資料';
+          summaryBar.innerHTML = '<div class="col-span-full text-xs text-amber-400">暫無該股日線交易資料（可能為新上市或非一般個股）。</div>';
+          return;
+        }
+
+        const latest = rows[rows.length - 1];
+        const prev = rows[rows.length - 2];
+        const diff = +(latest.close - prev.close).toFixed(2);
+        const pct = +((diff / prev.close) * 100).toFixed(2);
+        const sign = diff > 0 ? '+' : '';
+        const diffColor = diff > 0 ? 'text-rose-400' : (diff < 0 ? 'text-emerald-400' : 'text-slate-300');
+
+        dateNote.textContent = `最新收盤日：${latest.date}（前交易日：${prev.date}）`;
+
+        const priceColor = (val) => val > prev.close ? 'text-rose-400' : (val < prev.close ? 'text-emerald-400' : 'text-white');
+
+        summaryBar.innerHTML = `
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-xs text-slate-400">前交易日收盤</div>
+            <div class="text-base font-bold text-slate-200 mt-0.5">${prev.close.toFixed(2)}</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-xs text-slate-400">當日開盤價</div>
+            <div class="text-base font-bold ${priceColor(latest.open)} mt-0.5">${latest.open.toFixed(2)}</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-xs text-slate-400">當日最高價</div>
+            <div class="text-base font-bold ${priceColor(latest.max)} mt-0.5">${latest.max.toFixed(2)}</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-xs text-slate-400">當日最低價</div>
+            <div class="text-base font-bold ${priceColor(latest.min)} mt-0.5">${latest.min.toFixed(2)}</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-xs text-slate-400">當日收盤價</div>
+            <div class="text-base font-bold ${diffColor} mt-0.5">${latest.close.toFixed(2)}</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-xs text-slate-400">漲跌（漲跌幅）</div>
+            <div class="text-base font-bold ${diffColor} mt-0.5">${sign}${diff.toFixed(2)} (${sign}${pct.toFixed(2)}%)</div>
+          </div>
+        `;
+
+        // 計算全段指標，再取最近 120 個交易日顯示
+        const allCloses = rows.map(r => r.close);
+        const ma5All = calcMA(allCloses, 5);
+        const ma10All = calcMA(allCloses, 10);
+        const ma20All = calcMA(allCloses, 20);
+        const ma60All = calcMA(allCloses, 60);
+        const ma120All = calcMA(allCloses, 120);
+        const { kArr, dArr } = calcKD(rows, 9);
+
+        const showN = 120;
+        const startIdx = Math.max(0, rows.length - showN);
+        const visRows = rows.slice(startIdx);
+        const dates = visRows.map(r => r.date);
+        const ohlc = visRows.map(r => [r.open, r.close, r.min, r.max]);
+        const gapAreas = buildGapMarkAreas(visRows);
+
+        requestAnimationFrame(() => {
+          const dom = document.getElementById('klineChart');
+          if (klineChartInst) klineChartInst.dispose();
+          klineChartInst = echarts.init(dom);
+
+          klineChartInst.setOption({
+            backgroundColor: 'transparent',
+            animation: false,
+            tooltip: {
+              trigger: 'axis',
+              axisPointer: { type: 'cross' },
+              backgroundColor: 'rgba(15, 23, 42, 0.95)',
+              borderColor: '#334155',
+              textStyle: { color: '#e2e8f0', fontSize: 12 }
+            },
+            axisPointer: { link: [{ xAxisIndex: 'all' }] },
+            legend: {
+              top: 0,
+              textStyle: { color: '#cbd5e1', fontSize: 12 },
+              data: ['日K', 'MA5', 'MA10', 'MA20', 'MA60', 'MA120', '%K', '%D']
+            },
+            grid: [
+              { left: '7%', right: '3%', top: '8%', height: '58%' },
+              { left: '7%', right: '3%', top: '72%', height: '18%' }
+            ],
+            xAxis: [
+              {
+                type: 'category',
+                data: dates,
+                boundaryGap: true,
+                axisLine: { lineStyle: { color: '#334155' } },
+                axisLabel: { show: false }
+              },
+              {
+                type: 'category',
+                gridIndex: 1,
+                data: dates,
+                boundaryGap: true,
+                axisLine: { lineStyle: { color: '#334155' } },
+                axisLabel: { color: '#94a3b8', fontSize: 11 }
+              }
+            ],
+            yAxis: [
+              {
+                scale: true,
+                splitArea: { show: false },
+                axisLabel: { color: '#94a3b8' },
+                splitLine: { lineStyle: { color: '#1e293b' } }
+              },
+              {
+                gridIndex: 1,
+                min: 0,
+                max: 100,
+                interval: 20,
+                axisLabel: { color: '#94a3b8', fontSize: 11 },
+                splitLine: { lineStyle: { color: '#1e293b' } }
+              }
+            ],
+            dataZoom: [
+              { type: 'inside', xAxisIndex: [0, 1], start: 35, end: 100 },
+              {
+                type: 'slider',
+                xAxisIndex: [0, 1],
+                bottom: 2,
+                height: 20,
+                start: 35,
+                end: 100,
+                borderColor: '#334155',
+                textStyle: { color: '#94a3b8' }
+              }
+            ],
+            series: [
+              {
+                name: '日K',
+                type: 'candlestick',
+                data: ohlc,
+                itemStyle: {
+                  color: '#ef4444',
+                  color0: '#10b981',
+                  borderColor: '#ef4444',
+                  borderColor0: '#10b981'
+                },
+                markArea: {
+                  silent: true,
+                  itemStyle: { color: 'rgba(148, 163, 184, 0.24)' },
+                  data: gapAreas
+                }
+              },
+              { name: 'MA5',   type: 'line', data: ma5All.slice(startIdx),   smooth: true, showSymbol: false, lineStyle: { width: 1.5, color: '#facc15' } },
+              { name: 'MA10',  type: 'line', data: ma10All.slice(startIdx),  smooth: true, showSymbol: false, lineStyle: { width: 1.5, color: '#38bdf8' } },
+              { name: 'MA20',  type: 'line', data: ma20All.slice(startIdx),  smooth: true, showSymbol: false, lineStyle: { width: 1.8, color: '#c084fc' } },
+              { name: 'MA60',  type: 'line', data: ma60All.slice(startIdx),  smooth: true, showSymbol: false, lineStyle: { width: 1.8, color: '#fb923c' } },
+              { name: 'MA120', type: 'line', data: ma120All.slice(startIdx), smooth: true, showSymbol: false, lineStyle: { width: 1.8, color: '#94a3b8' } },
+              {
+                name: '%K',
+                type: 'line',
+                xAxisIndex: 1,
+                yAxisIndex: 1,
+                data: kArr.slice(startIdx),
+                showSymbol: false,
+                lineStyle: { width: 1.8, color: '#ef4444' },
+                itemStyle: { color: '#ef4444' },
+                markLine: {
+                  silent: true,
+                  symbol: 'none',
+                  lineStyle: { type: 'dashed', color: '#475569', width: 1 },
+                  label: { show: false },
+                  data: [{ yAxis: 20 }, { yAxis: 80 }]
+                }
+              },
+              {
+                name: '%D',
+                type: 'line',
+                xAxisIndex: 1,
+                yAxisIndex: 1,
+                data: dArr.slice(startIdx),
+                showSymbol: false,
+                lineStyle: { width: 1.8, color: '#3b82f6' },
+                itemStyle: { color: '#3b82f6' }
+              }
+            ]
+          });
+        });
+      } catch (err) {
+        dateNote.textContent = '日線資料載入失敗';
+        summaryBar.innerHTML = `<div class="col-span-full text-xs text-amber-400">無法取得日線資料，請稍後重新整理（${err.message}）。</div>`;
+      }
+    }
+
     function buildChipsMarkdown() {
       const stockName = currentStock10d ? currentStock10d.n : '';
       const marketTag = currentStock10d ? `（${currentStock10d.m}）` : '';
@@ -153,7 +465,6 @@
       lines.push(`【個股籌碼資料】${currentStockCode} ${stockName}${marketTag}`);
       lines.push('');
 
-      // 一、近十日三大法人與融資券明細
       lines.push('一、近十日三大法人與融資券明細（單位：張）');
       if (currentStock10d && currentStock10d.d && currentStock10d.d.length) {
         lines.push('| 日期 | 外資 | 投信 | 三大法人 | 融資增減 | 融券增減 |');
@@ -168,7 +479,6 @@
         lines.push('（暫無近十日法人資券明細）');
       }
 
-      // 二、集保籌碼與週收盤價對照（最近 4 週）
       if (currentStockTdcc && currentStockTdcc.h && currentStockTdcc.h.length) {
         const recent4 = currentStockTdcc.h.slice(-4);
         lines.push('');
@@ -230,6 +540,7 @@
       if (!code) {
         statusBox.textContent = '請在右上角輸入四碼股票代號（例如 2330、2303）進行查詢。';
         statusBox.classList.remove('hidden');
+        document.getElementById('klineSection').classList.add('hidden');
         document.getElementById('retailSection').classList.add('hidden');
         document.getElementById('instSection').classList.add('hidden');
         return;
@@ -237,6 +548,9 @@
 
       currentStockCode = code;
       document.getElementById('quickSearchInput').value = code;
+
+      // 同步啟動日 K 線抓取
+      loadKlineData(code);
 
       try {
         const [res10d, resRetail] = await Promise.all([
@@ -264,13 +578,11 @@
 
         const stockName = item10d ? item10d.n : '';
         const marketTag = item10d ? `（${item10d.m}）` : '';
-        document.title = `${code} ${stockName} - 個股籌碼分析`;
+        document.title = `${code} ${stockName} - 個股籌碼與技術分析`;
         document.getElementById('pageTitle').textContent = `${code} ${stockName} ${marketTag}`;
 
-        // 1. 渲染近十日法人資券表
         renderInstTable(item10d);
 
-        // 2. 渲染集保分級區（自動智慧預設）
         if (!currentStockTdcc) {
           document.getElementById('retailCards').innerHTML =
             '<div class="col-span-3 text-sm text-amber-400">請先至 GitHub Actions 手動執行一次爬蟲，以升級至多級距集保資料庫（v2）。</div>';
@@ -359,7 +671,7 @@
           : 'tier-btn px-2.5 py-1 rounded text-xs font-medium text-slate-400 hover:text-white';
       });
 
-      document.getElementById('tdccTitle').textContent = `二、${cfg.label}持股與週收盤價對照`;
+      document.getElementById('tdccTitle').textContent = `三、${cfg.label}持股與週收盤價對照`;
 
       const latestRow = list[list.length - 1];
       const prevRow = list.length >= 2 ? list[list.length - 2] : null;
@@ -466,10 +778,13 @@
             }
           ]
         });
-
-        window.addEventListener('resize', () => chartInst && chartInst.resize());
       });
     }
+
+    window.addEventListener('resize', () => {
+      if (klineChartInst) klineChartInst.resize();
+      if (chartInst) chartInst.resize();
+    });
 
     initPage();
   </script>
