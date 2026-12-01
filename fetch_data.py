@@ -96,14 +96,26 @@ def get_3mo_series(symbol, decimals=2):
         hist = yf.Ticker(symbol).history(period="3mo")
         dates = [d.strftime("%Y-%m-%d") for d in hist.index]
         values = [round(float(v), decimals) for v in hist["Close"]]
+        ohlc = [
+            [
+                round(float(r["Open"]), decimals),
+                round(float(r["Close"]), decimals),
+                round(float(r["Low"]), decimals),
+                round(float(r["High"]), decimals)
+            ]
+            for _, r in hist.iterrows()
+        ]
         latest = values[-1] if values else None
         prev = values[-2] if len(values) >= 2 else latest
         change = round(latest - prev, decimals) if latest is not None else 0
         pct = round((change / prev) * 100, 2) if prev else 0
-        return {"latest": latest, "change": change, "pct": pct, "dates": dates, "values": values}
+        return {
+            "latest": latest, "change": change, "pct": pct,
+            "dates": dates, "values": values, "ohlc": ohlc
+        }
     except Exception as e:
         print(f"Error fetching {symbol}: {e}")
-        return {"latest": None, "change": 0, "pct": 0, "dates": [], "values": []}
+        return {"latest": None, "change": 0, "pct": 0, "dates": [], "values": [], "ohlc": []}
 
 def get_stock_industry_map():
     mapping = {}
