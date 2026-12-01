@@ -6,6 +6,7 @@
   <title>台股盤前戰情室</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
   <div class="max-w-6xl mx-auto space-y-6">
@@ -13,7 +14,7 @@
     <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4 gap-3">
       <div>
         <h1 class="text-2xl md:text-3xl font-bold text-white">台股盤前戰情室</h1>
-        <p class="text-slate-400 text-sm mt-1">自動排程更新：台股 19:00 / 21:30 盤後籌碼・美股 08:00 四大指數、匯率與 VIX</p>
+        <p class="text-slate-400 text-sm mt-1">自動排程更新：台股 19:00 / 21:30 盤後籌碼・美股 07:15 四大指數、匯率與 VIX</p>
       </div>
       <div id="updatedAt" class="text-xs text-slate-400 bg-slate-900 px-3.5 py-2 rounded-lg border border-slate-800 space-y-1 self-start md:self-center">
         載入中...
@@ -25,7 +26,7 @@
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
           <h2 class="text-lg font-semibold text-slate-200">一、個股籌碼與散戶持股查詢（上市＋上櫃）</h2>
-          <p class="text-xs text-slate-400 mt-0.5">輸入股票代號（如 2330、2303、8069），跳轉至專屬頁面查看「近十日法人資券」與「集保大戶／散戶雙軸圖」</p>
+          <p class="text-xs text-slate-400 mt-0.5">輸入股票代號（如 2330、2303、8069），跳轉至專屬頁面查看「日 K 均線／KD」、「近十日法人資券」與「集保雙軸圖」</p>
         </div>
         <div class="flex gap-2">
           <input id="stockSearchInput" type="text" placeholder="輸入股票代號 (例: 2303)"
@@ -78,16 +79,17 @@
       <div id="usIndices" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
     </section>
 
-    <!-- 4. 新台幣匯率 & VIX 恐慌指數 -->
+    <!-- 4. 新台幣匯率 (日 K 棒) & VIX 恐慌指數 -->
     <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
-          <h2 class="text-base md:text-lg font-semibold text-slate-200">四、新台幣匯率（USD/TWD・近三月）</h2>
+        <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
+          <div>
+            <h2 class="text-base md:text-lg font-semibold text-slate-200">四、新台幣匯率日 K（USD/TWD）</h2>
+            <p class="text-[11px] text-slate-400">紅K＝台幣貶值、綠K＝台幣升值（可滾輪縮放）</p>
+          </div>
           <div id="fxLatest" class="text-sm font-medium"></div>
         </div>
-        <div class="h-60">
-          <canvas id="fxChart"></canvas>
-        </div>
+        <div id="fxChart" class="w-full h-64"></div>
       </div>
 
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
@@ -95,7 +97,7 @@
           <h2 class="text-base md:text-lg font-semibold text-slate-200">VIX 恐慌指數（近三月）</h2>
           <div id="vixLatest" class="text-sm font-medium"></div>
         </div>
-        <div class="h-60">
+        <div class="h-64">
           <canvas id="vixChart"></canvas>
         </div>
       </div>
@@ -126,7 +128,7 @@
       </div>
     </section>
 
-    <!-- 6. 近五個交易日法人買賣超前十名個股 (點擊股名直接另開專屬分析頁) -->
+    <!-- 6. 近五個交易日法人買賣超前十名個股 -->
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
         <div>
@@ -159,6 +161,7 @@
     let foreignMarket = 'twse';
     let foreignRange = 20;
     let foreignChartInstance = null;
+    let fxChartInstance = null;
     let currentInstType = 'foreign';
     let currentDateMode = '0';
 
@@ -214,13 +217,17 @@
         }).join('');
 
         const fx = data.twd_fx;
-        const fxVals = fx ? (fx.values || fx.rates || []) : [];
-        if (fx && fx.latest !== null && fxVals.length) {
-          const fxColor = fx.change >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        if (fx && fx.latest !== null) {
+          const fxColor = fx.change >= 0 ? 'text-rose-400' : 'text-emerald-400';
           const fxDesc = fx.change >= 0 ? '貶值' : '升值';
           document.getElementById('fxLatest').innerHTML =
             `<span class="text-white font-bold">${fx.latest}</span> <span class="${fxColor}">(${fx.change >= 0 ? '+' : ''}${fx.change} ${fxDesc})</span>`;
-          drawLineChart('fxChart', fx.dates, fxVals, '#38bdf8', 'rgba(56, 189, 248, 0.12)');
+          if (fx.ohlc && fx.ohlc.length) {
+            drawFxKlineChart(fx.dates, fx.ohlc);
+          } else {
+            document.getElementById('fxChart').innerHTML =
+              '<div class="h-full flex items-center justify-center text-xs text-amber-400">請至 GitHub Actions 手動執行一次（選 us 模式），即可載入匯率 K 棒資料。</div>';
+          }
         }
 
         const vix = data.vix;
@@ -241,6 +248,65 @@
       } catch (err) {
         document.getElementById('updatedAt').textContent = '尚未執行爬蟲，請至 Actions 手動執行一次';
       }
+    }
+
+    function drawFxKlineChart(dates, ohlc) {
+      const dom = document.getElementById('fxChart');
+      if (fxChartInstance) fxChartInstance.dispose();
+      fxChartInstance = echarts.init(dom);
+
+      const shortDates = dates.map(d => d.slice(5));
+      fxChartInstance.setOption({
+        backgroundColor: 'transparent',
+        animation: false,
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'cross' },
+          backgroundColor: 'rgba(15, 23, 42, 0.95)',
+          borderColor: '#334155',
+          textStyle: { color: '#e2e8f0', fontSize: 12 },
+          formatter: function (params) {
+            const p = params[0];
+            if (!p || !p.data) return '';
+            const idx = p.dataIndex;
+            const [o, c, l, h] = ohlc[idx];
+            return `
+              <div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>
+              <div>開盤：${o.toFixed(3)}</div>
+              <div>最高：${h.toFixed(3)}</div>
+              <div>最低：${l.toFixed(3)}</div>
+              <div>收盤：${c.toFixed(3)}</div>
+            `;
+          }
+        },
+        grid: { left: '12%', right: '4%', top: '8%', bottom: '14%' },
+        xAxis: {
+          type: 'category',
+          data: shortDates,
+          boundaryGap: true,
+          axisLine: { lineStyle: { color: '#334155' } },
+          axisLabel: { color: '#94a3b8', fontSize: 11 }
+        },
+        yAxis: {
+          scale: true,
+          axisLabel: { color: '#94a3b8', fontSize: 11, formatter: v => v.toFixed(2) },
+          splitLine: { lineStyle: { color: '#1e293b' } }
+        },
+        dataZoom: [
+          { type: 'inside', start: 45, end: 100 }
+        ],
+        series: [{
+          name: 'USD/TWD',
+          type: 'candlestick',
+          data: ohlc,
+          itemStyle: {
+            color: '#ef4444',
+            color0: '#10b981',
+            borderColor: '#ef4444',
+            borderColor0: '#10b981'
+          }
+        }]
+      });
     }
 
     function setForeignMarket(m) { foreignMarket = m; renderForeignSummary(); }
@@ -413,6 +479,10 @@
           </div>`).join('')
         : '<div class="text-slate-500">無賣超資料</div>';
     }
+
+    window.addEventListener('resize', () => {
+      if (fxChartInstance) fxChartInstance.resize();
+    });
 
     loadData();
   </script>
