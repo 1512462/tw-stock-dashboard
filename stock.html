@@ -52,7 +52,7 @@
 
       <!-- ECharts K線 + 均線 + 缺口 + KD 圖表 -->
       <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-        <div id="klineChart" style="width: 100%; height: 540px;"></div>
+        <div id="klineChart" style="width: 100%; height: 660px;"></div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <span>淺灰色區塊：多方／空方跳空缺口（延伸至回補日或最新交易日）｜KD 指標：紅線 %K、藍線 %D</span>
@@ -258,9 +258,9 @@
       const dateNote = document.getElementById('klineDateNote');
 
       try {
-        // 往前抓 15 個月，確保 MA120 有足夠暖機資料
+        // 往前抓 20 個月，確保 12 個月前起點也能正確算出 MA120
         const start = new Date();
-        start.setMonth(start.getMonth() - 15);
+        start.setMonth(start.getMonth() - 20);
         const startStr = start.toISOString().slice(0, 10);
 
         const url = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${startStr}`;
@@ -282,7 +282,6 @@
         const diffColor = diff > 0 ? 'text-rose-400' : (diff < 0 ? 'text-emerald-400' : 'text-slate-300');
 
         dateNote.textContent = `最新收盤日：${latest.date}（前交易日：${prev.date}）`;
-
         const priceColor = (val) => val > prev.close ? 'text-rose-400' : (val < prev.close ? 'text-emerald-400' : 'text-white');
 
         summaryBar.innerHTML = `
@@ -312,20 +311,25 @@
           </div>
         `;
 
-        // 計算全段指標，再取最近 120 個交易日顯示
         const allCloses = rows.map(r => r.close);
+        const allVolLots = rows.map(r => Math.round((r.Trading_Volume || 0) / 1000));
         const ma5All = calcMA(allCloses, 5);
         const ma10All = calcMA(allCloses, 10);
         const ma20All = calcMA(allCloses, 20);
         const ma60All = calcMA(allCloses, 60);
         const ma120All = calcMA(allCloses, 120);
+        const mv5All = calcMA(allVolLots, 5);
         const { kArr, dArr } = calcKD(rows, 9);
 
-        const showN = 120;
+        const showN = 250;
         const startIdx = Math.max(0, rows.length - showN);
         const visRows = rows.slice(startIdx);
         const dates = visRows.map(r => r.date);
         const ohlc = visRows.map(r => [r.open, r.close, r.min, r.max]);
+        const volBars = visRows.map((r, i) => ({
+          value: allVolLots[startIdx + i],
+          itemStyle: { color: r.close >= r.open ? 'rgba(239, 68, 68, 0.72)' : 'rgba(16, 185, 129, 0.72)' }
+        }));
         const gapAreas = buildGapMarkAreas(visRows);
 
         requestAnimationFrame(() => {
@@ -347,107 +351,48 @@
             legend: {
               top: 0,
               textStyle: { color: '#cbd5e1', fontSize: 12 },
-              data: ['日K', 'MA5', 'MA10', 'MA20', 'MA60', 'MA120', '%K', '%D']
+              data: ['日K', 'MA5', 'MA10', 'MA20', 'MA60', 'MA120', '成交量(張)', 'MV5', '%K', '%D']
             },
             grid: [
-              { left: '7%', right: '3%', top: '8%', height: '58%' },
-              { left: '7%', right: '3%', top: '72%', height: '18%' }
+              { left: '7%', right: '3%', top: '6%', height: '48%' },
+              { left: '7%', right: '3%', top: '58%', height: '14%' },
+              { left: '7%', right: '3%', top: '76%', height: '15%' }
             ],
             xAxis: [
-              {
-                type: 'category',
-                data: dates,
-                boundaryGap: true,
-                axisLine: { lineStyle: { color: '#334155' } },
-                axisLabel: { show: false }
-              },
-              {
-                type: 'category',
-                gridIndex: 1,
-                data: dates,
-                boundaryGap: true,
-                axisLine: { lineStyle: { color: '#334155' } },
-                axisLabel: { color: '#94a3b8', fontSize: 11 }
-              }
+              { type: 'category', data: dates, boundaryGap: true, axisLine: { lineStyle: { color: '#334155' } }, axisLabel: { show: false } },
+              { type: 'category', gridIndex: 1, data: dates, boundaryGap: true, axisLine: { lineStyle: { color: '#334155' } }, axisLabel: { show: false } },
+              { type: 'category', gridIndex: 2, data: dates, boundaryGap: true, axisLine: { lineStyle: { color: '#334155' } }, axisLabel: { color: '#94a3b8', fontSize: 11 } }
             ],
             yAxis: [
-              {
-                scale: true,
-                splitArea: { show: false },
-                axisLabel: { color: '#94a3b8' },
-                splitLine: { lineStyle: { color: '#1e293b' } }
-              },
-              {
-                gridIndex: 1,
-                min: 0,
-                max: 100,
-                interval: 20,
-                axisLabel: { color: '#94a3b8', fontSize: 11 },
-                splitLine: { lineStyle: { color: '#1e293b' } }
-              }
+              { scale: true, axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: '#1e293b' } } },
+              { gridIndex: 1, scale: true, axisLabel: { color: '#94a3b8', fontSize: 10 }, splitLine: { lineStyle: { color: '#1e293b' } } },
+              { gridIndex: 2, min: 0, max: 100, interval: 20, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { lineStyle: { color: '#1e293b' } } }
             ],
             dataZoom: [
-              { type: 'inside', xAxisIndex: [0, 1], start: 35, end: 100 },
-              {
-                type: 'slider',
-                xAxisIndex: [0, 1],
-                bottom: 2,
-                height: 20,
-                start: 35,
-                end: 100,
-                borderColor: '#334155',
-                textStyle: { color: '#94a3b8' }
-              }
+              { type: 'inside', xAxisIndex: [0, 1, 2], start: 60, end: 100 },
+              { type: 'slider', xAxisIndex: [0, 1, 2], bottom: 2, height: 20, start: 60, end: 100, borderColor: '#334155', textStyle: { color: '#94a3b8' } }
             ],
             series: [
               {
-                name: '日K',
-                type: 'candlestick',
-                data: ohlc,
-                itemStyle: {
-                  color: '#ef4444',
-                  color0: '#10b981',
-                  borderColor: '#ef4444',
-                  borderColor0: '#10b981'
-                },
-                markArea: {
-                  silent: true,
-                  label: { show: false },
-                  itemStyle: { color: 'rgba(148, 163, 184, 0.24)' },
-                  data: gapAreas
-                }
+                name: '日K', type: 'candlestick', data: ohlc,
+                itemStyle: { color: '#ef4444', color0: '#10b981', borderColor: '#ef4444', borderColor0: '#10b981' },
+                markArea: { silent: true, label: { show: false }, itemStyle: { color: 'rgba(148, 163, 184, 0.24)' }, data: gapAreas }
               },
               { name: 'MA5',   type: 'line', data: ma5All.slice(startIdx),   smooth: true, showSymbol: false, lineStyle: { width: 1.5, color: '#facc15' } },
               { name: 'MA10',  type: 'line', data: ma10All.slice(startIdx),  smooth: true, showSymbol: false, lineStyle: { width: 1.5, color: '#38bdf8' } },
               { name: 'MA20',  type: 'line', data: ma20All.slice(startIdx),  smooth: true, showSymbol: false, lineStyle: { width: 1.8, color: '#c084fc' } },
               { name: 'MA60',  type: 'line', data: ma60All.slice(startIdx),  smooth: true, showSymbol: false, lineStyle: { width: 1.8, color: '#fb923c' } },
               { name: 'MA120', type: 'line', data: ma120All.slice(startIdx), smooth: true, showSymbol: false, lineStyle: { width: 1.8, color: '#94a3b8' } },
+              { name: '成交量(張)', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: volBars },
+              { name: 'MV5', type: 'line', xAxisIndex: 1, yAxisIndex: 1, data: mv5All.slice(startIdx), smooth: true, showSymbol: false, lineStyle: { width: 1.6, color: '#facc15' } },
               {
-                name: '%K',
-                type: 'line',
-                xAxisIndex: 1,
-                yAxisIndex: 1,
-                data: kArr.slice(startIdx),
-                showSymbol: false,
-                lineStyle: { width: 1.8, color: '#ef4444' },
-                itemStyle: { color: '#ef4444' },
-                markLine: {
-                  silent: true,
-                  symbol: 'none',
-                  lineStyle: { type: 'dashed', color: '#475569', width: 1 },
-                  label: { show: false },
-                  data: [{ yAxis: 20 }, { yAxis: 80 }]
-                }
+                name: '%K', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: kArr.slice(startIdx), showSymbol: false,
+                lineStyle: { width: 1.8, color: '#ef4444' }, itemStyle: { color: '#ef4444' },
+                markLine: { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: '#475569', width: 1 }, label: { show: false }, data: [{ yAxis: 20 }, { yAxis: 80 }] }
               },
               {
-                name: '%D',
-                type: 'line',
-                xAxisIndex: 1,
-                yAxisIndex: 1,
-                data: dArr.slice(startIdx),
-                showSymbol: false,
-                lineStyle: { width: 1.8, color: '#3b82f6' },
-                itemStyle: { color: '#3b82f6' }
+                name: '%D', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: dArr.slice(startIdx), showSymbol: false,
+                lineStyle: { width: 1.8, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' }
               }
             ]
           });
