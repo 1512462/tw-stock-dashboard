@@ -55,6 +55,7 @@ def get_us_indices_and_charts():
             hist = yf.Ticker(sym).history(period="2y")
             if len(hist) >= 2:
                 closes = hist["Close"]
+                vols = hist["Volume"].fillna(0)
                 latest = float(closes.iloc[-1])
                 prev = float(closes.iloc[-2])
                 change = round(latest - prev, 2)
@@ -66,7 +67,7 @@ def get_us_indices_and_charts():
                     "change": change, "pct": pct, "date": date_str
                 })
 
-                tail_n = 120
+                tail_n = 250
                 sub = hist.iloc[-tail_n:]
                 dates = [d.strftime("%Y-%m-%d") for d in sub.index]
                 ohlc = [
@@ -74,6 +75,9 @@ def get_us_indices_and_charts():
                      round(float(r["Low"]), 2), round(float(r["High"]), 2)]
                     for _, r in sub.iterrows()
                 ]
+                vol_list = [int(v) for v in vols.iloc[-tail_n:]]
+                mv5_series = vols.rolling(window=5).mean().iloc[-tail_n:]
+                mv5_list = [round(float(v)) if v == v else None for v in mv5_series]
 
                 def get_ma(win):
                     s = closes.rolling(window=win).mean().iloc[-tail_n:]
@@ -83,11 +87,108 @@ def get_us_indices_and_charts():
                     "symbol": sym, "name": name, "latest": round(latest, 2),
                     "change": change, "pct": pct, "date": date_str,
                     "dates": dates, "ohlc": ohlc,
+                    "volumes": vol_list, "mv5": mv5_list,
                     "ma5": get_ma(5), "ma10": get_ma(10), "ma20": get_ma(20),
                     "ma60": get_ma(60), "ma120": get_ma(120), "ma180": get_ma(180)
                 })
         except Exception as e:
             print(f"Error fetching {sym}: {e}")
+
+    return summary_results, charts_results
+
+
+def get_tw_indices_and_charts():
+    """抓取台股加權指數 (TAIEX) 與櫃買指數 (TPEx) 近 250 日 K 線、均線與成交金額 (億元)"""
+    targets = [
+        ("TAIEX", "^TWII", "集中市場加權指數"),
+        ("TPEx", "^TWOII", "櫃買市場加權指數")
+    ]
+    summary_results = []
+    charts_results = []
+
+    tz_tw = datetime.timezone(datetime.timedelta(hours=8))
+    start_str = (datetime.datetime.now(tz_tw) - datetime.timedelta(days=620)).strftime("%Y-%m-%d")
+
+    for fm_id, yf_sym, name in targets:
+        rows = []
+        try:
+            url = f"https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id={fm_id}&start_date={start_str}"
+            res = requests.get(url, headers=HEADERS, timeout=20).json()
+            for r in res.get("data", []):
+                if r.get("open", 0) > 0 and r.get("close", 0) > 0:
+                    rows.append({
+                        "date": r["date"],
+                        "open": round(float(r["open"]), 2),
+                        "close": round(float(r["close"]), 2),
+                        "low": round(float(r["min"]), 2),
+                        "high": round(float(r["max"]), 2),
+                        "amount": round(float(r.get("Trading_money", 0)) / 1e8, 2)
+                    })
+        except Exception as e:
+            print(f"FinMind {fm_id} error: {e}")
+
+        # 若 FinMind 暫無資料，自動改用 Yahoo Finance 備援
+        if len(rows) < 2:
+            try:
+                hist = yf.Ticker(yf_sym).history(period="2y")
+                for d, r in hist.iterrows():
+                    if r["Open"] > 0 and r["Close"] > 0:
+                        rows.append({
+                            "date": d.strftime("%Y-%m-%d"),
+                            "open": round(float(r["Open"]), 2),
+                            "close": round(float(r["Close"]), 2),
+                            "low": round(float(r["Low"]), 2),
+                            "high": round(float(r["High"]), 2),
+                            "amount": 0.0
+                        })
+            except Exception as e:
+                print(f"Yahoo fallback {yf_sym} error: {e}")
+
+        if len(rows) < 2:
+            continue
+
+        latest = rows[-1]
+        prev = rows[-2]
+        change = round(latest["close"] - prev["close"], 2)
+        pct = round((change / prev["close"]) * 100, 2)
+
+        summary_results.append({
+            "symbol": fm_id, "name": name, "close": latest["close"],
+            "change": change, "pct": pct, "date": latest["date"],
+            "amount": latest["amount"]
+        })
+
+        closes = [r["close"] for r in rows]
+        amounts = [r["amount"] for r in rows]
+
+        def calc_ma(arr, win):
+            out = []
+            for i in range(len(arr)):
+                if i < win - 1:
+                    out.append(None)
+                else:
+                    out.append(round(sum(arr[i - win + 1:i + 1]) / win, 2))
+            return out
+
+        tail_n = 250
+        sub = rows[-tail_n:]
+        start_idx = max(0, len(rows) - tail_n)
+
+        charts_results.append({
+            "symbol": fm_id, "name": name, "latest": latest["close"],
+            "change": change, "pct": pct, "date": latest["date"],
+            "latest_amount": latest["amount"],
+            "dates": [r["date"] for r in sub],
+            "ohlc": [[r["open"], r["close"], r["low"], r["high"]] for r in sub],
+            "amounts": [r["amount"] for r in sub],
+            "mv5": calc_ma(amounts, 5)[start_idx:],
+            "ma5": calc_ma(closes, 5)[start_idx:],
+            "ma10": calc_ma(closes, 10)[start_idx:],
+            "ma20": calc_ma(closes, 20)[start_idx:],
+            "ma60": calc_ma(closes, 60)[start_idx:],
+            "ma120": calc_ma(closes, 120)[start_idx:],
+            "ma180": calc_ma(closes, 180)[start_idx:]
+        })
 
     return summary_results, charts_results
 
@@ -645,14 +746,20 @@ def main():
             json.dump({"updated_at": now_str, "indices": us_charts}, f, ensure_ascii=False, separators=(",", ":"))
 
     if mode in ("all", "tw"):
-        print("Fetching TW institutional, margin, and TDCC retail data...")
+        if mode in ("all", "tw"):
+        print("Fetching TW indices, institutional, margin, and TDCC retail data...")
+        tw_indices, tw_charts = get_tw_indices_and_charts()
         foreign_summary = get_foreign_20d_summary()
         inst_summary, stocks_payload = get_market_data()
         retail_weekly = update_tdcc_retail_weekly(now_str)
 
+        data["tw_indices"] = tw_indices
         data["foreign_summary"] = foreign_summary
         data["institutional"] = inst_summary
         data["tw_updated_at"] = now_str
+
+        with open("tw_charts.json", "w", encoding="utf-8") as f:
+            json.dump({"updated_at": now_str, "indices": tw_charts}, f, ensure_ascii=False, separators=(",", ":"))
 
         with open("stocks_10d.json", "w", encoding="utf-8") as f:
             json.dump(stocks_payload, f, ensure_ascii=False, separators=(",", ":"))
