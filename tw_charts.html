@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台股大盤日 K 線與成交金額</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
+  <div class="max-w-6xl mx-auto space-y-6">
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-4 gap-3">
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">← 返回戰情室</a>
+        <div>
+          <h1 class="text-xl md:text-2xl font-bold text-white">台股大盤日 K 線與成交金額（近 12 個月）</h1>
+          <p class="text-xs text-slate-400 mt-0.5">集中市場加權指數・櫃買市場加權指數｜含 MA5～180、淺灰跳空缺口與 5 日均量線 (MV5)</p>
+        </div>
+      </div>
+      <div id="updatedAt" class="text-xs text-slate-400 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">載入中...</div>
+    </header>
+
+    <div id="chartsContainer" class="space-y-6"></div>
+  </div>
+
+  <script>
+    const chartInstances = [];
+
+    function buildGapAreas(dates, ohlc) {
+      const areas = [];
+      const lastDate = dates[dates.length - 1];
+      for (let i = 1; i < ohlc.length; i++) {
+        const prevLow = ohlc[i - 1][2], prevHigh = ohlc[i - 1][3];
+        const currLow = ohlc[i][2], currHigh = ohlc[i][3];
+        if (currLow > prevHigh) {
+          let endDate = lastDate;
+          for (let j = i + 1; j < ohlc.length; j++) {
+            if (ohlc[j][2] <= prevHigh) { endDate = dates[j]; break; }
+          }
+          areas.push([{ xAxis: dates[i], yAxis: prevHigh }, { xAxis: endDate, yAxis: currLow }]);
+        }
+        if (currHigh < prevLow) {
+          let endDate = lastDate;
+          for (let j = i + 1; j < ohlc.length; j++) {
+            if (ohlc[j][3] >= prevLow) { endDate = dates[j]; break; }
+          }
+          areas.push([{ xAxis: dates[i], yAxis: currHigh }, { xAxis: endDate, yAxis: prevLow }]);
+        }
+      }
+      return areas;
+    }
+
+    async function loadTwCharts() {
+      try {
+        const res = await fetch('./tw_charts.json?t=' + Date.now());
+        if (!res.ok) throw new Error('尚未產生台股大盤圖表資料，請先至 Actions 執行一次爬蟲');
+        const data = await res.json();
+        document.getElementById('updatedAt').textContent = `資料更新：${data.updated_at}`;
+
+        const container = document.getElementById('chartsContainer');
+        container.innerHTML = '';
+
+        (data.indices || []).forEach((item, idx) => {
+          const isUp = item.change >= 0;
+          const color = isUp ? 'text-rose-400' : 'text-emerald-400';
+          const sign = isUp ? '+' : '';
+          const amtText = item.latest_amount > 0 ? `｜成交金額 ${item.latest_amount.toLocaleString()} 億` : '';
+
+          const sec = document.createElement('section');
+          sec.className = 'bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3';
+          sec.innerHTML = `
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <div class="flex flex-wrap items-baseline gap-3">
+                <h2 class="text-lg font-bold text-white">${item.name}</h2>
+                <span class="text-xl font-bold text-white">${item.latest.toLocaleString()}</span>
+                <span class="text-sm font-semibold ${color}">${sign}${item.change} (${sign}${item.pct}%)</span>
+                <span class="text-xs text-sky-300">${amtText}</span>
+              </div>
+              <span class="text-xs text-slate-400">最新交易日：${item.date}</span>
+            </div>
+            <div id="twChart-${idx}" class="w-full" style="height: 500px;"></div>
+          `;
+          container.appendChild(sec);
+
+          const volData = (item.amounts || []).map((v, i) => ({
+            value: v,
+            itemStyle: { color: item.ohlc[i][1] >= item.ohlc[i][0] ? 'rgba(239, 68, 68, 0.72)' : 'rgba(16, 185, 129, 0.72)' }
+          }));
+
+          const chart = echarts.init(document.getElementById(`twChart-${idx}`));
+          chartInstances.push(chart);
+
+          chart.setOption({
+            backgroundColor: 'transparent',
+            animation: false,
+            tooltip: {
+              trigger: 'axis',
+              axisPointer: { type: 'cross' },
+              backgroundColor: 'rgba(15, 23, 42, 0.95)',
+              borderColor: '#334155',
+              textStyle: { color: '#e2e8f0', fontSize: 12 }
+            },
+            axisPointer: { link: [{ xAxisIndex: 'all' }] },
+            legend: {
+              top: 0,
+              textStyle: { color: '#cbd5e1', fontSize: 12 },
+              data: ['日K', 'MA5', 'MA10', 'MA20', 'MA60', 'MA120', 'MA180', '成交金額(億)', 'MV5']
+            },
+            grid: [
+              { left: '7%', right: '3%', top: '8%', height: '58%' },
+              { left: '7%', right: '3%', top: '71%', height: '18%' }
+            ],
+            xAxis: [
+              { type: 'category', data: item.dates, boundaryGap: true, axisLine: { lineStyle: { color: '#334155' } }, axisLabel: { show: false } },
+              { type: 'category', gridIndex: 1, data: item.dates, boundaryGap: true, axisLine: { lineStyle: { color: '#334155' } }, axisLabel: { color: '#94a3b8', fontSize: 11 } }
+            ],
+            yAxis: [
+              { scale: true, axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: '#1e293b' } } },
+              { gridIndex: 1, scale: true, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { lineStyle: { color: '#1e293b' } } }
+            ],
+            dataZoom: [
+              { type: 'inside', xAxisIndex: [0, 1], start: 60, end: 100 },
+              { type: 'slider', xAxisIndex: [0, 1], bottom: 2, height: 20, start: 60, end: 100, borderColor: '#334155', textStyle: { color: '#94a3b8' } }
+            ],
+            series: [
+              {
+                name: '日K', type: 'candlestick', data: item.ohlc,
+                itemStyle: { color: '#ef4444', color0: '#10b981', borderColor: '#ef4444', borderColor0: '#10b981' },
+                markArea: { silent: true, label: { show: false }, itemStyle: { color: 'rgba(148, 163, 184, 0.22)' }, data: buildGapAreas(item.dates, item.ohlc) }
+              },
+              { name: 'MA5',   type: 'line', data: item.ma5,   smooth: true, showSymbol: false, lineStyle: { width: 1.4, color: '#facc15' } },
+              { name: 'MA10',  type: 'line', data: item.ma10,  smooth: true, showSymbol: false, lineStyle: { width: 1.4, color: '#38bdf8' } },
+              { name: 'MA20',  type: 'line', data: item.ma20,  smooth: true, showSymbol: false, lineStyle: { width: 1.7, color: '#c084fc' } },
+              { name: 'MA60',  type: 'line', data: item.ma60,  smooth: true, showSymbol: false, lineStyle: { width: 1.7, color: '#fb923c' } },
+              { name: 'MA120', type: 'line', data: item.ma120, smooth: true, showSymbol: false, lineStyle: { width: 1.7, color: '#94a3b8' } },
+              { name: 'MA180', type: 'line', data: item.ma180, smooth: true, showSymbol: false, lineStyle: { width: 1.5, color: '#22d3ee', type: 'dashed' } },
+              { name: '成交金額(億)', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: volData },
+              { name: 'MV5', type: 'line', xAxisIndex: 1, yAxisIndex: 1, data: item.mv5, smooth: true, showSymbol: false, lineStyle: { width: 1.6, color: '#facc15' } }
+            ]
+          });
+        });
+      } catch (err) {
+        document.getElementById('chartsContainer').innerHTML =
+          `<div class="bg-slate-900 border border-amber-700/60 text-amber-300 rounded-xl p-5 text-sm">${err.message}</div>`;
+      }
+    }
+
+    window.addEventListener('resize', () => chartInstances.forEach(c => c.resize()));
+    loadTwCharts();
+  </script>
+</body>
+</html>
