@@ -67,12 +67,21 @@
         <canvas id="foreignBarChart"></canvas>
       </div>
     </section>
-
+<!-- 3. 台股大盤指數（集中市場／櫃買市場） -->
+    <section>
+      <div class="flex items-center justify-between mb-3">
+        <a href="tw_charts.html" class="group flex items-center gap-2 hover:text-sky-400 transition">
+          <h2 class="text-lg font-semibold text-slate-200 group-hover:text-sky-400">三、台股大盤指數（集中市場／櫃買市場）</h2>
+          <span class="text-xs px-2.5 py-0.5 rounded-full bg-sky-900/60 text-sky-300 border border-sky-700/60">點擊查看 12 個月 K 線與成交金額 ↗</span>
+        </a>
+      </div>
+      <div id="twIndices" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
     <!-- 3. 美股四大指數 -->
     <section>
       <div class="flex items-center justify-between mb-3">
         <a href="us_charts.html" class="group flex items-center gap-2 hover:text-sky-400 transition">
-          <h2 class="text-lg font-semibold text-slate-200 group-hover:text-sky-400">三、前一晚美股四大指數</h2>
+          <h2 class="text-lg font-semibold text-slate-200 group-hover:text-sky-400">四、前一晚美股四大指數</h2>
           <span class="text-xs px-2.5 py-0.5 rounded-full bg-sky-900/60 text-sky-300 border border-sky-700/60">點擊查看 K 線與均線圖 ↗</span>
         </a>
       </div>
@@ -84,7 +93,7 @@
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
         <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
           <div>
-            <h2 class="text-base md:text-lg font-semibold text-slate-200">四、新台幣匯率日 K（USD/TWD）</h2>
+            <h2 class="text-base md:text-lg font-semibold text-slate-200">五、新台幣匯率日 K（USD/TWD）</h2>
             <p class="text-[11px] text-slate-400">紅K＝台幣貶值、綠K＝台幣升值（可滾輪縮放）</p>
           </div>
           <div id="fxLatest" class="text-sm font-medium"></div>
@@ -107,7 +116,7 @@
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
         <div>
-          <h2 class="text-lg font-semibold text-slate-200">五、前一日法人買賣超熱門類股</h2>
+          <h2 class="text-lg font-semibold text-slate-200">六、前一日法人買賣超熱門類股</h2>
           <p id="instDate" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
         <div class="flex gap-2">
@@ -132,7 +141,7 @@
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
         <div>
-          <h2 class="text-lg font-semibold text-slate-200">六、近五個交易日法人買賣超前十名個股</h2>
+          <h2 class="text-lg font-semibold text-slate-200">七、近五個交易日法人買賣超前十名個股</h2>
           <p id="instDate5d" class="text-xs text-slate-400 mt-0.5"></p>
         </div>
         <div class="flex gap-2">
@@ -200,7 +209,28 @@
           globalForeignData = data.foreign_summary;
           renderForeignSummary();
         }
-
+document.getElementById('twIndices').innerHTML = (data.tw_indices || []).length
+          ? data.tw_indices.map(item => {
+              const isUp = item.change >= 0;
+              const color = isUp ? 'text-rose-400' : 'text-emerald-400';
+              const sign = isUp ? '+' : '';
+              const amtHtml = item.amount > 0
+                ? `<div class="text-xs text-sky-300 mt-1">成交金額：${item.amount.toLocaleString()} 億元</div>`
+                : '';
+              return `
+                <a href="tw_charts.html" class="block bg-slate-900 border border-slate-800 hover:border-sky-500/70 rounded-xl p-4 transition cursor-pointer">
+                  <div class="text-xs text-slate-400 flex justify-between">
+                    <span class="font-medium text-slate-300">${item.name}</span><span>${item.date}</span>
+                  </div>
+                  <div class="flex items-baseline justify-between mt-2">
+                    <div class="text-2xl font-bold text-white">${item.close.toLocaleString()}</div>
+                    <div class="text-sm font-semibold ${color}">${sign}${item.change} (${sign}${item.pct}%)</div>
+                  </div>
+                  ${amtHtml}
+                </a>
+              `;
+            }).join('')
+          : '<div class="col-span-full bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-amber-400">請至 GitHub Actions 手動執行一次爬蟲（all 模式），即可載入台股大盤指數。</div>';
         document.getElementById('usIndices').innerHTML = (data.us_indices || []).map(item => {
           const isUp = item.change >= 0;
           const color = isUp ? 'text-rose-400' : 'text-emerald-400';
