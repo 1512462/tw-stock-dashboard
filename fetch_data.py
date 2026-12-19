@@ -746,7 +746,6 @@ def main():
             json.dump({"updated_at": now_str, "indices": us_charts}, f, ensure_ascii=False, separators=(",", ":"))
 
     if mode in ("all", "tw"):
-        if mode in ("all", "tw"):
         print("Fetching TW indices, institutional, margin, and TDCC retail data...")
         tw_indices, tw_charts = get_tw_indices_and_charts()
         foreign_summary = get_foreign_20d_summary()
