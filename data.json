@@ -1,5 +1,5 @@
 {
-  "updated_at": "2027-01-01 01:33",
+  "updated_at": "2027-01-01 03:48",
   "foreign_summary": {
     "date": "2026-12-31",
     "twse": {
@@ -14,12 +14,12 @@
       "sell": 498.41,
       "d1": -18.31,
       "d5": 14.54,
-      "d20": 34.19
+      "d20": -0.24
     },
     "total": {
       "d1": -233.02,
       "d5": 129.92,
-      "d20": -494.34
+      "d20": -528.77
     },
     "daily_20": [
       {
@@ -57,10 +57,10 @@
         "twse_buy": 2852.86,
         "twse_sell": 3102.32,
         "twse_net": -249.46,
-        "tpex_buy": 0.0,
-        "tpex_sell": 0.0,
-        "tpex_net": 0.0,
-        "total_net": -249.46
+        "tpex_buy": 602.14,
+        "tpex_sell": 586.07,
+        "tpex_net": 16.07,
+        "total_net": -233.39
       },
       {
         "date": "2026-12-09",
@@ -127,10 +127,10 @@
         "twse_buy": 2967.12,
         "twse_sell": 3063.35,
         "twse_net": -96.22,
-        "tpex_buy": 0.0,
-        "tpex_sell": 0.0,
-        "tpex_net": 0.0,
-        "total_net": -96.22
+        "tpex_buy": 389.79,
+        "tpex_sell": 440.28,
+        "tpex_net": -50.5,
+        "total_net": -146.72
       },
       {
         "date": "2026-12-18",
@@ -3434,7 +3434,7 @@
     }
   },
   "us_updated_at": "2026-12-31 09:56",
-  "tw_updated_at": "2027-01-01 01:33",
+  "tw_updated_at": "2027-01-01 03:48",
   "tw_indices": [
     {
       "symbol": "TAIEX",
