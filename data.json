@@ -1,5 +1,5 @@
 {
-  "updated_at": "2027-01-01 10:08",
+  "updated_at": "2027-01-02 01:47",
   "foreign_summary": {
     "date": "2026-12-31",
     "twse": {
@@ -3434,7 +3434,7 @@
     }
   },
   "us_updated_at": "2027-01-01 10:08",
-  "tw_updated_at": "2027-01-01 10:08",
+  "tw_updated_at": "2027-01-02 01:47",
   "tw_indices": [
     {
       "symbol": "TAIEX",
